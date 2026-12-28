@@ -1,12 +1,12 @@
-# 书源小助手 正式版 1.0.0
+# 阅读书源自建小工具（书源小助手）正式版 1.0.0
 
 - 发布日期：2026-12-28
 - Tag：`v1.0.0`
 - 许可证：MIT
-- 发布仓库：<https://github.com/guanshendeyu/booksource-pilot>
+- 发布仓库：<https://github.com/guanshendeyu/reading-book-source-builder>
 - 预构建资产：`booksource-pilot-1.0.0-win32-x64.zip`（Windows 10/11 x64；随附 `.sha256` 校验文件）
 
-> **合规优先：仅限自建、已获授权、公版内容或明确允许自动化访问的公开 HTML 页面。** 不用于为盗版/未授权内容站点生成、采集或传播书源；不绕过登录、验证码、付费墙、DRM 或反爬。使用前请阅读仓库的 [COMPLIANCE.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/COMPLIANCE.md)。本项目与 Legado/原版阅读项目及任何网站均无隶属、赞助或背书关系。
+> **合规优先：仅限自建、已获授权、公版内容或明确允许自动化访问的公开 HTML 页面。** 不用于为盗版/未授权内容站点生成、采集或传播书源；不绕过登录、验证码、付费墙、DRM 或反爬。使用前请阅读仓库的 [COMPLIANCE.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/COMPLIANCE.md)。本项目与 Legado/原版阅读项目及任何网站均无隶属、赞助或背书关系。
 
 ## 这个版本是什么
 
@@ -32,7 +32,7 @@
 - 自动化回归：**52 项全部通过**（`npm test`；原创离线夹具与 `127.0.0.1` 测试站，不访问外部网站）。
 - 自建站型：6 个正例本地全链路通过；6 个反例按预期拒绝；另有目录归属/分页/长目录/URL fragment/正文噪声等专项夹具。
 - 本发布在打包后重新运行：VBS 实际窗口入口端到端冒烟（健康检查、生成、通过、下载数组 JSON）、浏览器 UI 冒烟、压缩包完整性/脱敏检查。
-- 早期小试阶段曾用 11 个真实公开候选站点测试，仅 1 个公版教育类站点通过本地全链路；该历史门槛（15–20 个授权站点、≥60%）未达到，1.0.0 正式版号不改变样本和覆盖率限制。详见 [PILOT_REPORT.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/docs/PILOT_REPORT.md)。
+- 早期小试阶段曾用 11 个真实公开候选站点测试，仅 1 个公版教育类站点通过本地全链路；该历史门槛（15–20 个授权站点、≥60%）未达到，1.0.0 正式版号不改变样本和覆盖率限制。详见 [PILOT_REPORT.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/docs/PILOT_REPORT.md)。
 
 ## 安装与校验（Windows 10/11）
 
@@ -61,9 +61,9 @@
 
 ## 更新、问题与安全
 
-- 源码与问题：<https://github.com/guanshendeyu/booksource-pilot>
-- 贡献前请读 [CONTRIBUTING.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/CONTRIBUTING.md)：禁止提交真实站点数据/书源、侵权内容、绕过代码或密钥。
-- 安全漏洞请通过 GitHub Security Advisory 私下报告，不要公开贴利用细节或真实站点信息；见 [SECURITY.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/SECURITY.md)。
-- 权利/下架请求见 [COMPLIANCE.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/COMPLIANCE.md) 第 6 节。
+- 源码与问题：<https://github.com/guanshendeyu/reading-book-source-builder>
+- 贡献前请读 [CONTRIBUTING.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/CONTRIBUTING.md)：禁止提交真实站点数据/书源、侵权内容、绕过代码或密钥。
+- 安全漏洞请通过 GitHub Security Advisory 私下报告，不要公开贴利用细节或真实站点信息；见 [SECURITY.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/SECURITY.md)。
+- 权利/下架请求见 [COMPLIANCE.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/COMPLIANCE.md) 第 6 节。
 
 **请在合法授权范围内使用。**

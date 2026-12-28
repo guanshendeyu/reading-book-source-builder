@@ -1,4 +1,6 @@
-# 书源小助手 · 正式版 1.0.0
+# 阅读书源自建小工具（书源小助手）· 正式版 1.0.0
+
+> GitHub 仓库名：`reading-book-source-builder`（原 `booksource-pilot`，中文项目名“阅读书源自建小工具”）。GitHub 仓库名只支持 ASCII，因此 slug 使用英文；包名/命令仍为 `booksource-pilot`。
 
 > **合规优先：本项目只面向自建、已获授权、公版内容或明确允许自动访问的公开 HTML 页面。**
 > 不用于盗版站点批量造源，不用于采集/传播受著作权保护的作品，不绕过登录、验证码、付费墙、DRM 或反爬限制。使用前请阅读 [COMPLIANCE.md](COMPLIANCE.md)。
@@ -50,12 +52,12 @@
 
 ### 方式 A：下载预构建的正式版（Windows 10/11）
 
-在 [GitHub Releases](https://github.com/guanshendeyu/booksource-pilot/releases/latest) 下载 **`booksource-pilot-1.0.0-win32-x64.zip`**，解压后双击文件夹里的 `书源小助手.vbs`。包内带 `runtime/node.exe`，无需另装 Node，只需系统已安装 Microsoft Edge。发布资产的校验信息见 [docs/RELEASE_NOTES_1.0.0.md](docs/RELEASE_NOTES_1.0.0.md)。
+在 [GitHub Releases](https://github.com/guanshendeyu/reading-book-source-builder/releases/latest) 下载 **`booksource-pilot-1.0.0-win32-x64.zip`**，解压后双击文件夹里的 `书源小助手.vbs`。包内带 `runtime/node.exe`，无需另装 Node，只需系统已安装 Microsoft Edge。发布资产的校验信息见 [docs/RELEASE_NOTES_1.0.0.md](docs/RELEASE_NOTES_1.0.0.md)。
 
 ### 方式 B：从源码运行
 
 ```powershell
-git clone https://github.com/guanshendeyu/booksource-pilot.git
+git clone https://github.com/guanshendeyu/reading-book-source-builder.git
 cd booksource-pilot
 npm ci
 npm test
