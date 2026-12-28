@@ -50,7 +50,7 @@
 
 ### 方式 A：下载预构建的正式版（Windows 10/11）
 
-在 [GitHub Releases](https://github.com/guanshendeyu/booksource-pilot/releases/latest) 下载 **`书源小助手-正式版1.0.0-win32-x64.zip`**，解压后双击文件夹里的 `书源小助手.vbs`。包内带 `runtime/node.exe`，无需另装 Node，只需系统已安装 Microsoft Edge。发布资产的校验信息见 [docs/RELEASE_NOTES_1.0.0.md](docs/RELEASE_NOTES_1.0.0.md)。
+在 [GitHub Releases](https://github.com/guanshendeyu/booksource-pilot/releases/latest) 下载 **`booksource-pilot-1.0.0-win32-x64.zip`**，解压后双击文件夹里的 `书源小助手.vbs`。包内带 `runtime/node.exe`，无需另装 Node，只需系统已安装 Microsoft Edge。发布资产的校验信息见 [docs/RELEASE_NOTES_1.0.0.md](docs/RELEASE_NOTES_1.0.0.md)。
 
 ### 方式 B：从源码运行
 

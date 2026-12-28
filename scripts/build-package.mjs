@@ -18,7 +18,7 @@ const original = JSON.parse(await fs.readFile(path.join(root, 'package.json'), '
 const version = original.version;
 // 版本化目录与 ZIP：旧版本可能仍在用户窗口中运行并锁定文件，不覆盖正在使用的实例。
 const target = path.join(dist, `书源小助手-正式版${version}`);
-const zipFile = path.join(dist, `书源小助手-正式版${version}-win32-x64.zip`);
+const zipFile = path.join(dist, `booksource-pilot-${version}-win32-x64.zip`);
 
 if (process.platform !== 'win32' || !/node\.exe$/i.test(process.execPath)) throw new Error('打包需要在 Windows 上用 node.exe 运行');
 await fs.rm(target, { recursive: true, force: true });

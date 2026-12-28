@@ -4,7 +4,7 @@
 - Tag：`v1.0.0`
 - 许可证：MIT
 - 发布仓库：<https://github.com/guanshendeyu/booksource-pilot>
-- 预构建资产：`书源小助手-正式版1.0.0-win32-x64.zip`（Windows 10/11 x64；随附 `.sha256` 校验文件）
+- 预构建资产：`booksource-pilot-1.0.0-win32-x64.zip`（Windows 10/11 x64；随附 `.sha256` 校验文件）
 
 > **合规优先：仅限自建、已获授权、公版内容或明确允许自动化访问的公开 HTML 页面。** 不用于为盗版/未授权内容站点生成、采集或传播书源；不绕过登录、验证码、付费墙、DRM 或反爬。使用前请阅读仓库的 [COMPLIANCE.md](https://github.com/guanshendeyu/booksource-pilot/blob/main/COMPLIANCE.md)。本项目与 Legado/原版阅读项目及任何网站均无隶属、赞助或背书关系。
 
@@ -36,11 +36,11 @@
 
 ## 安装与校验（Windows 10/11）
 
-1. 从本 Release 下载 `书源小助手-正式版1.0.0-win32-x64.zip` 及同名 `.sha256` 文件。
+1. 从本 Release 下载 `booksource-pilot-1.0.0-win32-x64.zip` 及同名 `.sha256` 文件。
 2. 在 PowerShell 校验（可选但推荐）：
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 '书源小助手-正式版1.0.0-win32-x64.zip'
+   Get-FileHash -Algorithm SHA256 'booksource-pilot-1.0.0-win32-x64.zip'
    ```
 
    与 `.sha256` 文件里的值比对；不一致请不要运行。
