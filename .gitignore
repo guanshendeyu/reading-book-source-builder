@@ -1,0 +1,28 @@
+# dependencies and generated output
+node_modules/
+dist/
+build/
+artifacts/
+coverage/
+.pilot-data/
+
+# local/private data: reports, generated sources, real-site logs and screenshots
+private/
+*.private.*
+*.private-notes/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tsbuildinfo
+
+# environment, credentials and editor/OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp

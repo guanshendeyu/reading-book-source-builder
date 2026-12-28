@@ -1,0 +1,36 @@
+{
+  "name": "booksource-pilot",
+  "version": "0.1.11-pilot",
+  "private": true,
+  "license": "MIT",
+  "description": "书源小助手（小试）：输入网址，自动生成并本地验证原版阅读 3.25 传统 JSON 书源。",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/guanshendeyu/booksource-pilot.git"
+  },
+  "homepage": "https://github.com/guanshendeyu/booksource-pilot#readme",
+  "bugs": {
+    "url": "https://github.com/guanshendeyu/booksource-pilot/issues"
+  },
+  "type": "module",
+  "main": "src/window-launcher.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "demo": "node scripts/demo.mjs",
+    "desktop": "node src/window-launcher.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "pilot": "node scripts/pilot.mjs",
+    "build:package": "node scripts/build-package.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "iconv-lite": "^0.7.3",
+    "robots-parser": "^3.1.2"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
