@@ -1,5 +1,5 @@
-# 书源小助手（小试版）Windows 窗口宿主。
-# 由 书源小助手.vbs 隐蔽启动：先用随包的 runtime\node.exe 启动只监听 127.0.0.1 的小试服务，
+# 书源小助手（正式版）Windows 窗口宿主。
+# 由 书源小助手.vbs 隐蔽启动：先用随包的 runtime\node.exe 启动只监听 127.0.0.1 的本地服务，
 # 再由系统 Microsoft Edge 的应用模式直接打开独立窗口（Edge 由 PowerShell 启动，不由 Node 再派生）。
 # 本文件保持纯 ASCII，兼容 Windows PowerShell 5.1；日志写入 %LOCALAPPDATA%\BookSourcePilot\launcher.log。
 $ErrorActionPreference = 'Stop'
@@ -35,7 +35,7 @@ try {
   if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe') }
   $edge = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
   if (-not $edge) { throw '未找到 Microsoft Edge。请安装 Windows 10/11 自带的 Edge 后再运行。' }
-  if (-not (Test-Path -LiteralPath $nodeExe)) { throw '安装包不完整：找不到 runtime\node.exe。请重新解压完整的小试包。' }
+  if (-not (Test-Path -LiteralPath $nodeExe)) { throw '安装包不完整：找不到 runtime\node.exe。请重新解压完整的正式版压缩包。' }
 
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
   $tcp = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)

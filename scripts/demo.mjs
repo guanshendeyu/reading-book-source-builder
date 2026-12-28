@@ -1,5 +1,5 @@
 /**
- * 本地演示：启动一个只绑定 127.0.0.1 的原创测试站，再启动小试工具（显式 allowPrivate 仅用于这个演示模式）。
+ * 本地演示：启动一个只绑定 127.0.0.1 的原创测试站，再启动书源小助手（显式 allowPrivate 仅用于这个演示模式）。
  * 正式桌面启动（npm run desktop / 打包后的 exe）不会开启 allowPrivate，也不会带任何演示站点。
  */
 import { spawn } from 'node:child_process';

@@ -191,7 +191,7 @@ export async function discoverSearchForms(fetcher, entryPage) {
       errors.push(error.message);
     }
   }
-  throw new PilotError('NO_SEARCH_FORM', '未找到可用的站内搜索表单。首版仅支持公开 HTML 的 GET/POST 搜索框，不支持脚本生成的搜索、纯外部搜索或登录后搜索', errors.join('；'));
+  throw new PilotError('NO_SEARCH_FORM', '未找到可用的站内搜索表单。当前版本仅支持公开 HTML 的 GET/POST 搜索框，不支持脚本生成的搜索、纯外部搜索或登录后搜索', errors.join('；'));
 }
 
 export function deriveSiteName($, pageUrl) {

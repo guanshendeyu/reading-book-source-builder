@@ -1,6 +1,6 @@
 /**
  * Windows 本地窗口启动器：
- * - 启动仅绑定 127.0.0.1 的小试服务；
+ * - 启动仅绑定 127.0.0.1 的本地服务；
  * - 用 Windows 自带的 Microsoft Edge「应用模式」( --app ) 打开一个没有标签栏/地址栏的独立本地窗口；
  * - Edge 窗口关闭后自动关闭本机服务、清理本次临时浏览器配置。
  * 正式运行默认 allowPrivate=false；仅自动化测试脚本显式设置 PILOT_LAUNCH_ALLOW_LOCAL=1 才放行本机测试站。
@@ -63,7 +63,7 @@ process.on('SIGTERM', () => { try { edgeProcess?.kill(); } catch { /* ignore */ 
 try {
   const edge = findEdge();
   if (!edge) {
-    const message = '没有找到 Microsoft Edge。小试版使用 Windows 自带的 Edge 应用模式显示窗口，请先安装 Edge，或在装有 Edge 的 Windows 10/11 电脑上运行。';
+    const message = '没有找到 Microsoft Edge。正式版使用 Windows 自带的 Edge 应用模式显示窗口，请先安装 Edge，或在装有 Edge 的 Windows 10/11 电脑上运行。';
     log(message);
     if (!process.env.PILOT_LAUNCH_QUIET) console.error(message);
     showErrorBox(message);

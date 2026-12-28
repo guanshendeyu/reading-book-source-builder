@@ -21,7 +21,7 @@ const freePort = () => new Promise((resolve, reject) => {
   srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); });
 });
 const packageVersion = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
-const packageDir = path.join(root, 'dist', `书源小助手-小试版-v${packageVersion}`);
+const packageDir = path.join(root, 'dist', `书源小助手-正式版${packageVersion}`);
 const cdpPort = await freePort();
 const env = { ...process.env, PILOT_LAUNCH_ALLOW_LOCAL: '1', PILOT_LAUNCH_CDP_PORT: String(cdpPort), PILOT_LAUNCH_QUIET: '1' };
 delete env.ELECTRON_RUN_AS_NODE;

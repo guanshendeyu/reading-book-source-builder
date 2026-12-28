@@ -123,11 +123,11 @@ export class Fetcher {
     if (url.username || url.password) throw new PilotError('INVALID_URL', '不允许访问包含用户名或密码的网址');
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-      if (!this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；小试只访问公网网站');
+      if (!this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
       return;
     }
     if (net.isIP(host)) {
-      if (isPrivateAddress(host) && !this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；小试只访问公网网站');
+      if (isPrivateAddress(host) && !this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
       return;
     }
     let addresses;
@@ -154,7 +154,7 @@ export class Fetcher {
 
   async _rawFetch(startUrl, options = {}) {
     const method = String(options.method || 'GET').toUpperCase();
-    if (!['GET', 'POST'].includes(method)) throw new PilotError('METHOD_NOT_ALLOWED', '小试只支持 GET 或 POST 表单搜索');
+    if (!['GET', 'POST'].includes(method)) throw new PilotError('METHOD_NOT_ALLOWED', '本工具只支持 GET 或 POST 表单搜索');
     let current = startUrl;
     let body = options.body;
     let headers = { ...(options.headers || {}) };
@@ -267,7 +267,7 @@ export class Fetcher {
     }
     const type = String(res.contentType || '').toLowerCase();
     if (type && !type.includes('html') && !type.includes('xhtml') && !type.includes('text/plain') && !type.includes('xml')) {
-      throw new PilotError('NOT_HTML', `目标页面不是网页（Content-Type: ${res.contentType}），小试只处理公开 HTML 页面`);
+      throw new PilotError('NOT_HTML', `目标页面不是网页（Content-Type: ${res.contentType}），本工具只处理公开 HTML 页面`);
     }
     const decoded = decodeBody(res.buffer, res.contentType);
     return { url: res.finalUrl, status: res.status, html: decoded.text, charset: decoded.charset, bytes: res.buffer.length };

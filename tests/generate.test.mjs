@@ -59,7 +59,7 @@ test('六个自建合法站型：只输入首页网址即可生成并通过本�
       assert.equal(source.enabled, true);
       assert.equal(source.enabledExplore, false);
       assert.equal(source.enabledCookieJar, false);
-      assert.equal(source.bookSourceGroup, '小试生成');
+      assert.equal(source.bookSourceGroup, '正式版生成');
       assert.equal(report.stages.find((x) => x.id === 'validate').status, 'pass');
       assert.equal(report.version, PILOT_VERSION);
       assert.ok(report.limitations.some((x) => x.includes('真机')));

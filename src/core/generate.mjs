@@ -15,7 +15,7 @@ import {
   countReadableChars, punctuationCount, titleMatches, truncate, isUrlRelatedToBook,
 } from './util.mjs';
 
-export const PILOT_VERSION = '0.1.11-pilot';
+export const PILOT_VERSION = '1.0.0';
 const MAX_TOC_PAGES = 200;
 const MAX_CONTENT_PAGES = 12;
 
@@ -31,7 +31,7 @@ const STAGE_ORDER = ['fetch', 'search', 'detail', 'toc', 'content', 'validate'];
 
 export const PILOT_LIMITATIONS = Object.freeze([
   '本地兼容子集验证不等于原版阅读 3.25 真机导入测试；真机导入仍需人工完成。',
-  '首版只支持无需登录、无需脚本渲染的公开 HTML 页面；不执行 @js、WebView、登录、验证码、付费墙或 DRM。',
+  '当前版本只支持无需登录、无需脚本渲染的公开 HTML 页面；不执行 @js、WebView、登录、验证码、付费墙或 DRM。',
   '识别站内搜索、书籍详情、目录、正文；支持由公开 HTML 中“下一页”链接驱动的目录分页（nextTocUrl，最多 200 页）与正文分页（nextContentUrl，单章最多 12 页），并会在本地验收中实际翻完。不生成发现页或搜索分页；脚本/无限滚动加载的下一页、倒序且分页的目录暂不支持。',
   '标题/作者/封面等展示字段是可选项；跨两本书验证的是搜索→详情→目录→正文的可执行链路，不保证站点所有字段或后续章节都正确。',
   '网站改版后书源可能失效；本地通过只代表生成时当前网络与页面的抽检结果。',
@@ -105,7 +105,7 @@ async function followTocPagination({ fetcher, tocDom, tocUrl, cand, ruleToc, fir
       if (anchorStillThere) return fail(`nextTocUrl 规则没有命中目录里的下一页链接（当前页 ${currentUrl} 的“下一页”实际指向 ${anchorStillThere.href}）`);
       break;
     }
-    if (pages >= MAX_TOC_PAGES) return fail(`目录超过 ${MAX_TOC_PAGES} 页，首版暂不自动生成，避免只取前几页`);
+    if (pages >= MAX_TOC_PAGES) return fail(`目录超过 ${MAX_TOC_PAGES} 页，当前版本暂不自动生成，避免只取前几页`);
     if (!sameSite(nextUrl, bookUrl)) return fail('目录下一页指向站外');
     if (knownUrls.has(normalizePageUrl(nextUrl))) return fail(`目录下一页形成循环，已停止而不是生成不完整目录（重复 URL：${nextUrl}）`);
     let nextPage;
@@ -172,7 +172,7 @@ async function followContentPaginationForSample({ fetcher, dom, pageUrl, content
       if (anchorOnPage) return { error: 'nextContentUrl 规则没有命中正文里的下一页链接' };
       break;
     }
-    if (parts.length >= MAX_CONTENT_PAGES) return { error: `单章正文超过 ${MAX_CONTENT_PAGES} 页，首版暂不自动生成，避免只取前几页` };
+    if (parts.length >= MAX_CONTENT_PAGES) return { error: `单章正文超过 ${MAX_CONTENT_PAGES} 页，当前版本暂不自动生成，避免只取前几页` };
     if (!sameSite(nextUrl, pageUrl)) return { error: '正文下一页指向站外' };
     if (knownUrls.has(normalizePageUrl(nextUrl))) return { error: '正文下一页形成循环，已停止而不是生成缺页正文' };
     let nextPage;
@@ -247,7 +247,7 @@ export async function generateBookSource(entryUrl, options = {}) {
     maxRequests: options.analysisMaxRequests ?? 320,
   });
   const report = {
-    tool: '书源小助手（小试）',
+    tool: '书源小助手（正式版）',
     version: PILOT_VERSION,
     validatorVersion: VALIDATOR_VERSION,
     targetApp: '原版阅读 3.25 · 传统 JSON 书源',
@@ -384,7 +384,7 @@ export async function generateBookSource(entryUrl, options = {}) {
       top: o.searchResults.slice(0, 3).map((r) => truncate(r.name, 48)),
     }));
     if (!searchOptions.length) {
-      throw new PilotError('SEARCH_RULE_NOT_FOUND', '找到了搜索入口，但没能从搜索结果里识别出至少两本可用的书。可能是结果由脚本加载、被验证码或登录拦截，或页面结构超出首版纯 HTML 识别范围。');
+      throw new PilotError('SEARCH_RULE_NOT_FOUND', '找到了搜索入口，但没能从搜索结果里识别出至少两本可用的书。可能是结果由脚本加载、被验证码或登录拦截，或页面结构超出当前版本的纯 HTML 识别范围。');
     }
     update('search', 'running', `已找到 ${searchOptions.length} 组可验证的搜索词，正在选择更可能指向整本书的一组…`);
 
@@ -456,8 +456,8 @@ export async function generateBookSource(entryUrl, options = {}) {
     if (!tocCandidates.length) {
       const onDetailPage = tocPage.url.replace(/\/$/, '') === detailChoice.page.url.replace(/\/$/, '');
       throw new PilotError('TOC_RULE_NOT_FOUND', onDetailPage
-        ? '没有在详情页的公开 HTML 中找到成组的章节链接。如果站点需要点开“章节选择/开始阅读”后再由脚本加载目录，首版只读静态 HTML 的方式无法解析；这不是账号登录问题。'
-        : '打开了从详情页找到的目录入口页面，但没有识别到成组的章节链接。可能需要脚本渲染、登录，或页面结构超出首版识别范围。');
+        ? '没有在详情页的公开 HTML 中找到成组的章节链接。如果站点需要点开“章节选择/开始阅读”后再由脚本加载目录，当前版本只读静态 HTML 的方式无法解析；这不是账号登录问题。'
+        : '打开了从详情页找到的目录入口页面，但没有识别到成组的章节链接。可能需要脚本渲染、登录，或页面结构超出当前版本识别范围。');
     }
 
     // ---------- 组合目录候选与正文候选，两章交叉验证 ----------
@@ -483,7 +483,7 @@ export async function generateBookSource(entryUrl, options = {}) {
       let ruleToc = { ...cand.ruleToc };
       if (reverse) ruleToc.chapterList = '-' + cand.ruleToc.chapterList.replace(/^[+-]/, '');
       if (reverse && findTocNextPageAnchor(toc$, tocPage.url, cand.parentNode)) {
-        contentDiagnostics.push({ tocCandidate: tryTocCount, chapters: chapters.length, error: '倒序目录同时带分页，首版暂不自动生成' });
+        contentDiagnostics.push({ tocCandidate: tryTocCount, chapters: chapters.length, error: '倒序目录同时带分页，当前版本暂不自动生成' });
         continue;
       }
       let tocPagination = { pages: 1, pageSizes: [chapters.length], pagination: null };
@@ -529,7 +529,7 @@ export async function generateBookSource(entryUrl, options = {}) {
       for (const index of sampleIndexes) {
         const ch = chapters[index];
         if (!sameSite(ch.url, source?.bookSourceUrl || baseUrl)) {
-          fetchFailed = '章节链接指向站外，首版不跨站验证';
+          fetchFailed = '章节链接指向站外，当前版本不跨站验证';
           break;
         }
         try {
@@ -604,7 +604,7 @@ export async function generateBookSource(entryUrl, options = {}) {
       if (!tocPassed) {
         throw new PilotError('TOC_RULE_NOT_FOUND', `找到了疑似章节链接，但目录没有通过检查：${lastError || '没有找到可用的成组章节列表'}。此时还没有开始验收正文。`);
       }
-      throw new PilotError('CONTENT_RULE_NOT_FOUND', `没有找到能在两个不同章节都抽到足够正文的规则${lastError ? `；最后一次失败原因：${lastError}` : ''}。可能是内容由脚本渲染、需要登录/付费、正文在 iframe/图片里，或页面结构超出首版识别范围。`);
+      throw new PilotError('CONTENT_RULE_NOT_FOUND', `没有找到能在两个不同章节都抽到足够正文的规则${lastError ? `；最后一次失败原因：${lastError}` : ''}。可能是内容由脚本渲染、需要登录/付费、正文在 iframe/图片里，或页面结构超出当前版本识别范围。`);
     }
     report.analysis.toc = {
       chapterCount: chosenToc.chapters.length, reversed: chosenToc.reversed, candidateGroups: chosenToc.candidateGroups,
@@ -644,7 +644,7 @@ export async function generateBookSource(entryUrl, options = {}) {
     source = {
       bookSourceUrl: baseUrl,
       bookSourceName: siteName,
-      bookSourceGroup: '小试生成',
+      bookSourceGroup: '正式版生成',
       bookSourceType: 0,
       bookSourceComment: comment,
       enabled: true,
@@ -668,7 +668,7 @@ export async function generateBookSource(entryUrl, options = {}) {
     });
     report.localValidation = validation;
     if (validation.status !== 'passed') {
-      source.bookSourceGroup = '小试草稿·未通过';
+      source.bookSourceGroup = '正式版草稿·未通过';
       source.bookSourceComment = `【未通过本地全链路验收，仅作草稿，不建议导入】本次验收：${validation.summary}\n` + source.bookSourceComment;
     }
     report.requestsByPhase = { analysis: f.requestCount, validation: validation.requests };
@@ -693,7 +693,7 @@ export async function generateBookSource(entryUrl, options = {}) {
     report.summary = `未能生成可验证的书源：${pe.message}`;
     report.error = { code: pe.code, message: pe.message, stage: currentStage };
     if (source) {
-      source.bookSourceGroup = '小试草稿·未通过';
+      source.bookSourceGroup = '正式版草稿·未通过';
       source.bookSourceComment = `【未通过本地全链路验收，仅作草稿，不建议导入】本次失败：${pe.message}\n` + source.bookSourceComment;
     }
     if (validator) {

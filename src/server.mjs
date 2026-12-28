@@ -195,7 +195,7 @@ if (isDirectRun()) {
   const portIndex = args.indexOf('--port');
   const port = portIndex >= 0 ? Number(args[portIndex + 1]) : Number(process.env.PORT || 0);
   const instance = await createPilotServer({ port: Number.isFinite(port) ? port : 0, allowPrivate });
-  console.log(`书源小助手（小试 ${PILOT_VERSION}）已启动：${instance.url}`);
+  console.log(`书源小助手（正式版 ${PILOT_VERSION}）已启动：${instance.url}`);
   if (allowPrivate) console.log('提示：当前为本地测试站演示模式（只应在本机测试使用）。');
   console.log('仅监听 127.0.0.1。按 Ctrl+C 结束。');
 }

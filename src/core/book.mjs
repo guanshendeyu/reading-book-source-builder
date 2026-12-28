@@ -275,7 +275,7 @@ export function findContentCandidates($, pageUrl) {
     const linkLen = linkTextLength($, node);
     const linkRatio = linkLen / Math.max(1, textLen);
     // 正文容器必须“像正文”：导航、推荐、列表页的链接占比通常明显偏高。
-    // 小试宁可漏掉链接较多的正文，也不把整站导航/Wrapper 当成正文交给阅读 APP。
+    // 本工具宁可漏掉链接较多的正文，也不把整站导航/Wrapper 当成正文交给阅读 APP。
     if (linkRatio > 0.12) continue;
     const hint = semanticTokens(node);
     if (/(?:^|[-_\s])(?:comment|comments|recommend|related|footer|sidebar|navbar|menu|breadcrumb|copyright|pagination)(?:$|[-_\s])/.test(hint)) continue;

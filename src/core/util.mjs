@@ -195,7 +195,7 @@ function urlPathTokens(pathname, dropFirstSegment = true) {
 
 /**
  * 判断一个章节目录里的链接是否像“当前这本书”的章节链接，而不是全站“最近更新/热门推荐”里的别的书。
- * 只用于小试的目录防误判，不是严格站点规则：
+ * 只用于本工具的目录防误判，不是严格站点规则：
  *  1) 同站且路径有公共的书籍前缀（/book/123 与 /book/123/chapter-1）；
  *  2) 去掉首段站点前缀后，共享有辨识度的书名 slug/编号词（/show/songfeng.html 与 /read/songfeng/1.html）；
  *  3) 当前书 URL 中较长的数字书籍 ID 出现在章节 URL 中（/book/123.html 与 /read/123/456.html）。

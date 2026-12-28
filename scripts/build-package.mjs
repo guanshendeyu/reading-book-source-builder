@@ -1,6 +1,6 @@
 /**
- * 把小试应用组装成 Windows 免安装目录：
- *   书源小助手-小试版/
+ * 把正式版应用组装成 Windows 免安装目录：
+ *   书源小助手-正式版1.0.0/
  *     书源小助手.vbs            双击隐式启动（推荐，无控制台）
  *     书源小助手（命令行）.cmd  备用启动方式（会保留一个控制台窗口）
  *     runtime/node.exe          随包携带的 Node 运行时，用户无需安装 Node
@@ -17,8 +17,8 @@ const dist = path.join(root, 'dist');
 const original = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const version = original.version;
 // 版本化目录与 ZIP：旧版本可能仍在用户窗口中运行并锁定文件，不覆盖正在使用的实例。
-const target = path.join(dist, `书源小助手-小试版-v${version}`);
-const zipFile = path.join(dist, `书源小助手-小试版-v${version}-win32-x64.zip`);
+const target = path.join(dist, `书源小助手-正式版${version}`);
+const zipFile = path.join(dist, `书源小助手-正式版${version}-win32-x64.zip`);
 
 if (process.platform !== 'win32' || !/node\.exe$/i.test(process.execPath)) throw new Error('打包需要在 Windows 上用 node.exe 运行');
 await fs.rm(target, { recursive: true, force: true });
@@ -41,6 +41,11 @@ for (const name of ['icon.png', 'icon.ico']) {
   try { await fs.copyFile(path.join(root, 'build', name), path.join(appDir, 'build', name)); } catch { /* 可选 */ }
 }
 await fs.copyFile(path.join(root, 'README.md'), path.join(appDir, 'README.zh-CN.md'));
+// 合规、许可与贡献/安全说明随包提供，离线解压也可直接查看。
+for (const name of ['COMPLIANCE.md', 'LICENSE', 'NOTICE.md', 'SECURITY.md', 'CONTRIBUTING.md']) {
+  await fs.copyFile(path.join(root, name), path.join(appDir, name));
+}
+for (const name of ['COMPLIANCE.md', 'LICENSE']) await fs.copyFile(path.join(root, name), path.join(target, name));
 // 去掉只用于界面自动化/截图测试的 devDependency，其余生产依赖随包。
 await fs.cp(path.join(root, 'node_modules'), path.join(appDir, 'node_modules'), {
   recursive: true,
@@ -48,7 +53,7 @@ await fs.cp(path.join(root, 'node_modules'), path.join(appDir, 'node_modules'), 
 });
 const packaged = {
   name: original.name,
-  productName: '书源小助手（小试版）',
+  productName: `书源小助手（正式版 ${version}）`,
   version: original.version,
   private: true,
   description: original.description,
@@ -81,7 +86,7 @@ const cmd = [
 await fs.writeFile(path.join(target, '书源小助手（命令行）.cmd'), cmd, 'ascii');
 
 const guide = [
-  '书源小助手（小试版）· 原版阅读 3.25 传统 JSON 书源',
+  `书源小助手 正式版${version} · 原版阅读 3.25 传统 JSON 书源`,
   '',
   '怎么使用',
   '1. 双击「书源小助手.vbs」打开独立本地窗口（Windows 10/11 自带 Microsoft Edge 即可，无需安装 Node 或浏览器插件）。',
@@ -96,18 +101,19 @@ const guide = [
   '- 关闭窗口后，本机服务和一次性临时浏览器配置会自动结束、清理。不要把自己的 Edge 正常资料目录当成本工具的配置；本工具使用独立的临时配置。',
   '',
   '使用边界（请务必先读）',
+  '- 使用前请阅读同目录的 COMPLIANCE.md、LICENSE 与 resources/app/README.zh-CN.md；仅限自建、已授权、公版或明确允许自动访问的站点。',
   '- 仅用于你自建、有授权或明确允许自动访问的公开页面。不要用它抓取盗版内容或规避付费/登录。',
   '- 不内置书源、站点清单或内容；不登录账号、不携带你的 Cookie、不绕过验证码/付费墙/DRM/反爬。',
-  '- 首版只处理无需脚本渲染的公开 HTML 页面；遇到受限或不识别的站会明确失败，不会伪造通过。',
-  '- 本地验证只针对生成的纯 @css 规则子集，并抽检两本书各两个章节；不等于 Android 真机实测。网站改版后书源可能失效。',
+  '- 只处理无需脚本渲染的公开 HTML 页面；遇到受限或不识别的站会明确失败，不会伪造通过。',
+  '- 本地验证只执行生成器使用的兼容规则子集（@css 选择器/属性与有限 URL 清理正则），并抽检两本书各两个章节；不等于 Android 真机实测。网站改版后书源可能失效。',
   '- 界面和规则文件里不包含任何 AI 服务，无账号、无遥测；分析只在本机进行。',
   '',
   '数据与卸载',
   '- 免安装：直接删除整个文件夹即可；不写入系统服务、不注册开机启动。',
-  '- 生成的规则只在你点击下载的 JSON 文件里；小试不提供云端书源库。',
+  '- 生成的规则只在你点击下载的 JSON 文件里；本工具不提供云端书源库。',
   '- 错误排查日志（如果启动失败）：%LOCALAPPDATA%\\BookSourcePilot\\launcher.log。',
   '',
-  `小试版本：${original.version} · 导入菜单名称以你手机上的阅读 3.25 实际版本为准。`,
+  `正式版版本：${original.version} · 导入菜单名称以你手机上的阅读 3.25 实际版本为准。`,
   '',
 ].join('\r\n');
 await fs.writeFile(path.join(target, '使用说明.txt'), guide, 'utf8');

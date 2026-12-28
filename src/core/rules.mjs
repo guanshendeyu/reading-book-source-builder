@@ -4,7 +4,7 @@ import { normalizeCharset } from './fetcher.mjs';
 import { normalizeSpace, resolveUrl } from './util.mjs';
 
 /**
- * 小试的自研规则执行器只覆盖生成器实际输出的 Legado 3.25 写法：
+ * 本工具的自研规则执行器只覆盖生成器实际输出的 Legado 3.25 写法：
  * - 列表：@css:<selector>（chapterList 可前缀 - 表示倒序）
  * - 字段：@css:<selector>@text | @html | @href | @src | 任意属性名
  * - 搜索地址：{{key}} / {{page}}、方法 POST、body、charset

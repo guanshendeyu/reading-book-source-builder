@@ -10,7 +10,7 @@ import {
   titleMatches, truncate, isUrlRelatedToBook,
 } from './util.mjs';
 
-export const VALIDATOR_VERSION = 'pilot-0.6';
+export const VALIDATOR_VERSION = '1.0.0';
 export const PILOT_LIMITS = Object.freeze({
   requiredBooks: 2,
   requiredChaptersPerBook: 2,
@@ -79,7 +79,7 @@ export function validateSchema(source) {
         errors.push(`${ruleName}.${key} 应为字符串`);
         continue;
       }
-      if (/@js:|<js|javascript:/i.test(value)) warnings.push(`${ruleName}.${key} 含脚本片段，但小试声明只生成纯 @css 规则`);
+      if (/@js:|<js|javascript:/i.test(value)) warnings.push(`${ruleName}.${key} 含脚本片段，但本工具只生成纯 @css 规则`);
     }
   }
   const checkList = (rule, name) => {
@@ -225,7 +225,7 @@ export async function validateBookSource(source, { fetcher, keyword, page = 1, l
     };
     books.push(book);
     if (!sameSite(searchBook.bookUrl, source.bookSourceUrl)) {
-      book.stages.detail = failedStage('detail', null, '搜索结果指向站外地址，小试不自动跨站验证');
+      book.stages.detail = failedStage('detail', null, '搜索结果指向站外地址，本工具不自动跨站验证');
       continue;
     }
     let detailRes;
@@ -275,7 +275,7 @@ export async function validateBookSource(source, { fetcher, keyword, page = 1, l
     let toc$ = detail$;
     if (tocRuleUrl && tocRuleUrl.replace(/\/$/, '') !== detailRes.url.replace(/\/$/, '')) {
       if (!sameSite(tocRuleUrl, source.bookSourceUrl)) {
-        book.stages.toc = failedStage('toc', null, '目录入口指向站外，小试不跨站验证');
+        book.stages.toc = failedStage('toc', null, '目录入口指向站外，本工具不跨站验证');
         continue;
       }
       try {
@@ -336,15 +336,15 @@ export async function validateBookSource(source, { fetcher, keyword, page = 1, l
         break;
       }
       if (isReversedToc && tocPages === 1 && nextAnchor) {
-        tocError = '倒序目录同时带分页，首版暂未支持合并顺序';
+        tocError = '倒序目录同时带分页，当前版本暂未支持合并顺序';
         break;
       }
       if (tocPages >= limits.maxTocPages) {
-        tocError = `目录超过 ${limits.maxTocPages} 页，首版暂不判通过`;
+        tocError = `目录超过 ${limits.maxTocPages} 页，当前版本暂不判通过`;
         break;
       }
       if (!sameSite(nextUrl, source.bookSourceUrl)) {
-        tocError = '目录下一页指向站外，小试不跨站验证';
+        tocError = '目录下一页指向站外，本工具不跨站验证';
         break;
       }
       const nextKey = normalizeUrlForCycle(nextUrl);
@@ -403,7 +403,7 @@ export async function validateBookSource(source, { fetcher, keyword, page = 1, l
       const sample = { title: truncate(ch.title, 60), url: ch.url, status: 'fail', chars: 0, punct: 0 };
       book.verifiedChapters.push(sample);
       if (!sameSite(ch.url, source.bookSourceUrl)) {
-        sample.message = '章节链接指向站外，小试不跨站验证';
+        sample.message = '章节链接指向站外，本工具不跨站验证';
         continue;
       }
       let chRes;
@@ -471,11 +471,11 @@ export async function validateBookSource(source, { fetcher, keyword, page = 1, l
           break;
         }
         if (contentParts.length >= limits.maxContentPages) {
-          contentPagesFail = `单章正文超过 ${limits.maxContentPages} 页，首版暂不判通过`;
+          contentPagesFail = `单章正文超过 ${limits.maxContentPages} 页，当前版本暂不判通过`;
           break;
         }
         if (!sameSite(nextUrl, source.bookSourceUrl)) {
-          contentPagesFail = '正文下一页指向站外，小试不跨站验证';
+          contentPagesFail = '正文下一页指向站外，本工具不跨站验证';
           break;
         }
         if (seenContentUrls.has(normalizeUrlForCycle(nextUrl))) {

@@ -313,20 +313,20 @@ function failureHint(code, status) {
   if (code === 'NO_SEARCH_FORM') {
     return {
       title: '没找到能自动填写的搜索框',
-      text: '首版只识别公开 HTML 的 GET/POST 搜索表单。纯脚本搜索、外部搜索、登录后搜索暂不支持。',
+      text: '当前版本只识别公开 HTML 的 GET/POST 搜索表单。纯脚本搜索、外部搜索、登录后搜索暂不支持。',
     };
   }
   if (code === 'SEARCH_RULE_NOT_FOUND') {
     return {
       title: '搜索入口找到了，但结果页无法验证',
-      text: '可能是结果由脚本加载、页面要求验证码或登录，或者结果列表结构超出首版识别范围。工具不会绕过这些限制。',
+      text: '可能是结果由脚本加载、页面要求验证码或登录，或者结果列表结构超出当前版本识别范围。工具不会绕过这些限制。',
     };
   }
   if (code === 'DETAIL_RULE_NOT_FOUND') {
     return { title: '详情页没有通过核对', text: '可能打不开详情页，或详情书名与搜索结果对不上。请先确认在普通浏览器中能公开访问这本书。' };
   }
   if (code === 'TOC_RULE_NOT_FOUND') {
-    return { title: '目录没有通过识别', text: '目录入口、章节列表或目录分页未能通过检查。若目录由脚本加载，首版不支持；若上方给出了“目录第 N 页……”或“倒序目录同时带分页”等原因，请把该原因发我继续判断。这不是账号登录问题。' };
+    return { title: '目录没有通过识别', text: '目录入口、章节列表或目录分页未能通过检查。若目录由脚本加载，当前版本不支持；若上方给出了“目录第 N 页……”或“倒序目录同时带分页”等原因，请把该原因发我继续判断。这不是账号登录问题。' };
   }
   if (code === 'CONTENT_RULE_NOT_FOUND' || status === 'failed' && /正文/.test(code || '')) {
     return { title: '正文规则没有通过两章交叉验证', text: '可能是正文由脚本加载、需要登录/付费、位于 iframe 或图片中，或同一规则在不同章节失效。' };
@@ -344,11 +344,11 @@ function failureHint(code, status) {
     return { title: '网站没有正常返回可读的 HTML', text: '可能是地址打不开、网站临时故障、返回了非网页内容，或不支持当前网络环境。请换一个公开页面后再试。' };
   }
   if (code === 'REQUEST_BUDGET') {
-    return { title: '为了不给站点添麻烦，本次分析已主动停止', text: '小试设有请求次数上限。请检查网址是否是站点首页，而不是需要翻很多页的页面。' };
+    return { title: '为了不给站点添麻烦，本次分析已主动停止', text: '本工具设有请求次数上限。请检查网址是否是站点首页，而不是需要翻很多页的页面。' };
   }
   return {
     title: '这次没有达到本地全链路通过的标准',
-    text: '可以先查看左侧失败阶段和下方诊断信息。小试宁可明确失败，也不会把没有验证好的规则标成可用。',
+    text: '可以先查看左侧失败阶段和下方诊断信息。本工具宁可明确失败，也不会把没有验证好的规则标成可用。',
   };
 }
 
@@ -486,7 +486,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 小试版 ${report.version} · 验证器 ${report.validatorVersion || 'pilot'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 正式版 ${report.version} · 验证器 ${report.validatorVersion || '1.0.0'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.seal }),

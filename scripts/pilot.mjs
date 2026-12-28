@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 命令行小试：
+ * 命令行工具：
  *   node scripts/pilot.mjs --fixtures            跑离线站型/反例回归并输出证据 JSON
  *   node scripts/pilot.mjs <网址> [--keyword 词]  对公网网址运行（默认不允许任何内网地址）
  * 选项：--out <文件>  --delay <毫秒>  --allow-local-test（仅供本地回归，允许 127.0.0.1）
@@ -52,7 +52,7 @@ if (args.includes('--fixtures')) {
   const rows = [];
   let allExpected = true;
   try {
-    console.log('离线站型小试（原创自建测试站；不等于真实站点成功率）\n');
+    console.log('离线站型回归（原创自建测试站；不等于真实站点成功率）\n');
     for (const [site, note, want, code] of expected) {
       const base = site === 'blocked' ? blocked.url : main.url;
       const r = await runOne(`${base}/${site}/`, note);
@@ -65,7 +65,7 @@ if (args.includes('--fixtures')) {
       rows.push({ site, note, expected: want, expectedError: code || null, actual: r.report.status, actualError: r.report.error?.code || null, ok, ms: r.ms, keyword: r.report.keyword || '', summary: r.report.summary, report: r.report, source: ok && want === 'passed' ? r.source : undefined });
     }
     const report = {
-      kind: 'offline-fixtures', tool: '书源小助手（小试）', version: PILOT_VERSION, at: new Date().toISOString(), node: process.version, platform: process.platform, arch: process.arch,
+      kind: 'offline-fixtures', tool: '书源小助手（正式版）', version: PILOT_VERSION, at: new Date().toISOString(), node: process.version, platform: process.platform, arch: process.arch,
       policy: '原创自建测试站；只测离线回归。真实 Android 3.25 导入与真实第三方站点成功率不在此结果内。',
       counts: { total: rows.length, matchedExpectation: rows.filter((x) => x.ok).length, passedSources: rows.filter((x) => x.actual === 'passed').length, rejectedAsExpected: rows.filter((x) => x.expected === 'failed' && x.ok).length },
       allMatchedExpectation: allExpected, rows,

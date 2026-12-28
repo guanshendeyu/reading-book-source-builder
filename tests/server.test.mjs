@@ -44,7 +44,7 @@ test('本机 API：健康检查、任务进度、通过结果与安全响应头'
   assert.equal(health.ok, true);
   assert.equal(health.allowPrivate, true);
   assert.equal(health.demoSites.length, 1);
-  assert.ok(health.version.includes('pilot'));
+  assert.equal(health.version, '1.0.0');
 
   const homeRes = await fetch(demoServer.url + '/');
   assert.equal(homeRes.status, 200);
