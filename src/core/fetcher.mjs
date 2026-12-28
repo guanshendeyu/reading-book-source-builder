@@ -2,9 +2,10 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import robotsParser from 'robots-parser';
 import iconv from 'iconv-lite';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { sleep } from './util.mjs';
 
-export const PILOT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 LegadoSourcePilot/0.1';
+export const PILOT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 LegadoSourcePilot/1.0.1';
 export const ROBOTS_AGENT = 'LegadoSourcePilot';
 
 export class PilotError extends Error {
@@ -31,18 +32,122 @@ const V4_BLOCKS = [
   ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
 ];
 
+/**
+ * 解析 IPv6 文本为 128 位整数。支持 :: 压缩与末尾点分 IPv4（如 ::ffff:127.0.0.1）；
+ * 带 zone 或格式异常时返回 null，由调用方按“不可用地址”保守处理。
+ */
+function parseIPv6(address) {
+  let text = String(address || '').trim().toLowerCase();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  if (text.includes('%')) return null;
+  if (!net.isIPv6(text)) return null;
+  if (text.includes('.')) {
+    const at = text.lastIndexOf(':');
+    const v4 = text.slice(at + 1);
+    if (at < 0 || !net.isIPv4(v4)) return null;
+    const n = ipv4ToInt(v4);
+    text = text.slice(0, at + 1) + ((n >>> 16) & 0xffff).toString(16) + ':' + (n & 0xffff).toString(16);
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups = halves.length === 2
+    ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right]
+    : left;
+  if (groups.length !== 8) return null;
+  let value = 0n;
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    value = (value << 16n) | BigInt(parseInt(group, 16));
+  }
+  return value;
+}
+
+// 只有在 2000::/3 全球单播范围内才可能是公网地址；其余（含 ULA、链路本地、组播、
+// IPv4-compatible ::/96、NAT64 等）全部拒绝。这里再排除 2000::/3 中的特殊用途网段。
+const V6_BLOCKS = [
+  ['100::', 64], ['64:ff9b::', 96], ['64:ff9b:1::', 48],
+  ['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20], ['3ffe::', 16],
+  ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+].map(([base, bits]) => [parseIPv6(base), bits]);
+
+function inCidr6(ip, base, bits) {
+  if (base === null) return false;
+  if (bits <= 0) return true;
+  const shift = BigInt(128 - bits);
+  return (ip >> shift) === (base >> shift);
+}
+
 export function isPrivateAddress(address) {
   const ip = String(address || '').replace(/^\[|\]$/g, '').toLowerCase();
   if (net.isIPv4(ip)) {
     return V4_BLOCKS.some(([base, bits]) => inCidr4(ip, base, bits));
   }
   if (net.isIPv6(ip)) {
-    if (ip === '::' || ip === '::1') return true;
-    const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return /^(?:fe[89ab]|fc|fd|ff)/.test(ip);
+    const value = parseIPv6(ip);
+    if (value === null) return true;
+    const top96 = value >> 32n;
+    // IPv4-mapped 的十六进制（::ffff:7f00:1）与点分写法等价，必须还原成 IPv4 后判断。
+    if (top96 === 0xffffn) {
+      const n = Number(value & 0xffffffffn);
+      return isPrivateAddress(`${(n >>> 24) & 255}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`);
+    }
+    // 已废弃的 IPv4-compatible ::/96（包含 ::、::1、::7f00:1）一律拒绝。
+    if (top96 === 0n) return true;
+    // 只允许全球单播 2000::/3；不在此范围的 ULA/链路本地/组播等全部视为私有。
+    if ((value >> 125n) !== 1n) return true;
+    return V6_BLOCKS.some(([base, bits]) => inCidr6(value, base, bits));
   }
   return false;
+}
+
+/** 将已验证的地址还原为可交给 net.connect 的规范形式（mapped IPv4 转成 IPv4）。 */
+export function normalizeResolvedAddress(address, family) {
+  const raw = String(address || '').trim();
+  if (net.isIPv4(raw)) return { address: raw, family: 4 };
+  if (net.isIPv6(raw)) {
+    const value = parseIPv6(raw);
+    if (value !== null && (value >> 32n) === 0xffffn) {
+      const n = Number(value & 0xffffffffn);
+      return { address: `${(n >>> 24) & 255}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`, family: 4 };
+    }
+    return { address: raw, family: Number(family) === 4 ? 4 : 6 };
+  }
+  return null;
+}
+
+/**
+ * 为单次请求构造一个只返回“已经 DNS 校验过的地址”的 lookup。
+ * 连接阶段不会再解析域名，因此攻击者无法通过第一次返回公网、第二次返回内网的 DNS
+ * 重绑定把请求带进私网；同时保留全部已验证地址，兼容 A/AAAA 双栈与失败回退。
+ */
+export function createPinnedLookup(addresses) {
+  const pinned = (addresses || [])
+    .map((x) => (typeof x === 'string'
+      ? normalizeResolvedAddress(x, net.isIP(x))
+      : normalizeResolvedAddress(x?.address, x?.family)))
+    .filter(Boolean);
+  return function pinnedLookup(hostname, options, callback) {
+    let family = 0;
+    let all = false;
+    if (typeof options === 'number') family = options;
+    else if (options && typeof options === 'object') {
+      family = Number(options.family) || 0;
+      all = options.all === true;
+    }
+    const candidates = family === 4 || family === 6
+      ? pinned.filter((x) => x.family === family)
+      : pinned;
+    if (!candidates.length) {
+      const error = new Error(`没有已验证的可用地址：${hostname}`);
+      error.code = 'ENOTFOUND';
+      process.nextTick(callback, error);
+      return;
+    }
+    if (all) process.nextTick(callback, null, candidates.map((x) => ({ ...x })));
+    else process.nextTick(callback, null, candidates[0].address, candidates[0].family);
+  };
 }
 
 function charsetFromContentType(contentType) {
@@ -105,7 +210,9 @@ export class Fetcher {
     this.maxRedirects = options.maxRedirects ?? 5;
     this.maxRequests = options.maxRequests ?? 320;
     this.respectRobots = options.respectRobots !== false;
-    this.fetchImpl = options.fetchImpl || globalThis.fetch;
+    // 使用与 Agent 同一版本的 undici fetch，避免 Node 22/24/26 自带 fetch 的 undici 版本
+    // 与本包安装的 undici Agent 不匹配（固定 DNS 地址必须由同一调度器执行）。
+    this.fetchImpl = options.fetchImpl || undiciFetch;
     this.requestCount = 0;
     this.lastRequestAt = new Map();
     this.robotsCache = new Map();
@@ -122,24 +229,34 @@ export class Fetcher {
     if (!['http:', 'https:'].includes(url.protocol)) throw new PilotError('INVALID_URL', '只允许访问 http:// 或 https:// 地址');
     if (url.username || url.password) throw new PilotError('INVALID_URL', '不允许访问包含用户名或密码的网址');
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-      if (!this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
-      return;
-    }
-    if (net.isIP(host)) {
-      if (isPrivateAddress(host) && !this.allowPrivate) throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
-      return;
+    if (!this.allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal'))) {
+      throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
     }
     let addresses;
-    try {
-      addresses = await dns.lookup(host, { all: true, verbatim: true });
-    } catch (error) {
-      throw new PilotError('DNS_FAILED', `域名无法解析：${describeNetworkError(error)}`);
+    const ipFamily = net.isIP(host);
+    if (ipFamily) {
+      if (isPrivateAddress(host) && !this.allowPrivate) {
+        throw new PilotError('PRIVATE_ADDRESS', '为避免访问本机或内网资源，不能分析该地址；本工具只访问公网网站');
+      }
+      addresses = [{ address: host, family: ipFamily }];
+    } else {
+      try {
+        addresses = await dns.lookup(host, { all: true, verbatim: true });
+      } catch (error) {
+        throw new PilotError('DNS_FAILED', `域名无法解析：${describeNetworkError(error)}`);
+      }
+      if (!addresses.length) throw new PilotError('DNS_FAILED', '域名没有可用的解析地址');
     }
-    if (!addresses.length) throw new PilotError('DNS_FAILED', '域名没有可用的解析地址');
+    // 注意：这里校验的是本次解析返回的全部地址。后续连接必须复用这个结果（见 createPinnedLookup），
+    // 不能重新解析域名，否则会留下 DNS 重绑定窗口。
     if (!this.allowPrivate && addresses.some((x) => isPrivateAddress(x.address))) {
       throw new PilotError('PRIVATE_ADDRESS', '该域名解析到了本机或内网地址，出于安全原因不能分析');
     }
+    const pinned = addresses
+      .map((x) => normalizeResolvedAddress(x.address, x.family))
+      .filter(Boolean);
+    if (!pinned.length) throw new PilotError('DNS_FAILED', '域名没有可用的解析地址');
+    return pinned;
   }
 
   async _beforeRequest(origin) {
@@ -159,68 +276,76 @@ export class Fetcher {
     let body = options.body;
     let headers = { ...(options.headers || {}) };
     for (let hop = 0; hop <= this.maxRedirects; hop += 1) {
-      await this.assertAllowedUrl(current);
+      const pinnedAddresses = await this.assertAllowedUrl(current);
       const origin = new URL(current).origin;
       await this._beforeRequest(origin);
-      let response;
+      // 每次请求（包括每一次重定向）都使用只包含本次已校验地址的连接，禁止重新 DNS 解析。
+      // 这样既保留 A/AAAA 多地址回退，也封死“校验时公网、连接时内网”的 DNS rebinding。
+      const dispatcher = new Agent({ connect: { lookup: createPinnedLookup(pinnedAddresses) } });
       try {
-        response = await this.fetchImpl(current, {
-          method,
-          redirect: 'manual',
-          body,
-          headers: {
-            'User-Agent': this.userAgent,
-            'Accept': 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5',
-            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.5',
-            ...headers,
-          },
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
-      } catch (error) {
-        throw new PilotError('NETWORK', `无法打开目标页面：${describeNetworkError(error)}`, String(error?.cause?.code || ''));
-      }
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const location = response.headers.get('location');
-        if (!location) throw new PilotError('REDIRECT', '网站返回了重定向，但没有给出目标地址');
-        if (hop === this.maxRedirects) throw new PilotError('REDIRECT_LOOP', '重定向次数过多，已停止访问');
-        await response.body?.cancel().catch(() => {});
-        current = new URL(location, current).href;
-        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
-          // 常见表单重定向语义；不自动跨到不属于本站的落脚页之外，下一轮仍会校验域名和 URL 安全。
-          if (response.status === 303 || response.status === 302) {
-            method = 'GET';
-            body = undefined;
-            headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'content-type'));
-          }
+        let response;
+        try {
+          response = await this.fetchImpl(current, {
+            method,
+            redirect: 'manual',
+            body,
+            headers: {
+              'User-Agent': this.userAgent,
+              'Accept': 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5',
+              'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.5',
+              ...headers,
+            },
+            signal: AbortSignal.timeout(this.timeoutMs),
+            dispatcher,
+          });
+        } catch (error) {
+          throw new PilotError('NETWORK', `无法打开目标页面：${describeNetworkError(error)}`, String(error?.cause?.code || ''));
         }
-        continue;
-      }
-      const chunks = [];
-      let total = 0;
-      try {
-        if (response.body) {
-          for await (const chunk of response.body) {
-            total += chunk.byteLength;
-            if (total > this.maxBytes) {
-              await response.body.cancel().catch(() => {});
-              throw new PilotError('RESPONSE_TOO_LARGE', `页面内容超过 ${Math.round(this.maxBytes / 1024 / 1024)} MB 上限，已停止读取`);
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          const location = response.headers.get('location');
+          if (!location) throw new PilotError('REDIRECT', '网站返回了重定向，但没有给出目标地址');
+          if (hop === this.maxRedirects) throw new PilotError('REDIRECT_LOOP', '重定向次数过多，已停止访问');
+          await response.body?.cancel().catch(() => {});
+          current = new URL(location, current).href;
+          if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
+            // 常见表单重定向语义；不自动跨到不属于本站的落脚页之外，下一轮仍会校验域名和 URL 安全。
+            if (response.status === 303 || response.status === 302) {
+              method = 'GET';
+              body = undefined;
+              headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'content-type'));
             }
-            chunks.push(Buffer.from(chunk));
           }
+          continue;
         }
-      } catch (error) {
-        if (error instanceof PilotError) throw error;
-        throw new PilotError('READ_ERROR', `读取页面内容失败：${describeNetworkError(error)}`);
+        const chunks = [];
+        let total = 0;
+        try {
+          if (response.body) {
+            for await (const chunk of response.body) {
+              total += chunk.byteLength;
+              if (total > this.maxBytes) {
+                await response.body.cancel().catch(() => {});
+                throw new PilotError('RESPONSE_TOO_LARGE', `页面内容超过 ${Math.round(this.maxBytes / 1024 / 1024)} MB 上限，已停止读取`);
+              }
+              chunks.push(Buffer.from(chunk));
+            }
+          }
+        } catch (error) {
+          if (error instanceof PilotError) throw error;
+          throw new PilotError('READ_ERROR', `读取页面内容失败：${describeNetworkError(error)}`);
+        }
+        const buffer = Buffer.concat(chunks, total);
+        this.activity.push({ url: current, method, status: response.status, bytes: total });
+        return {
+          finalUrl: current,
+          status: response.status,
+          headers: Object.fromEntries(response.headers.entries()),
+          buffer,
+          contentType: response.headers.get('content-type') || '',
+        };
+      } finally {
+        await dispatcher.close().catch(() => {});
       }
-      const buffer = Buffer.concat(chunks, total);
-      this.activity.push({ url: current, method, status: response.status, bytes: total });
-      return {
-        finalUrl: current,
-        status: response.status,
-        headers: Object.fromEntries(response.headers.entries()),
-        buffer,
-        contentType: response.headers.get('content-type') || '',
-      };
     }
     throw new PilotError('REDIRECT_LOOP', '重定向次数过多，已停止访问');
   }

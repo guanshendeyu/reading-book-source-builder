@@ -170,7 +170,27 @@ export function stripTags(html) {
 
 /** HTML 转义值用于生成 CSS 属性选择器。 */
 export function cssQuote(value) {
-  return '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ') + '"';
+  return '"' + String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    // 目标网页的 class/id 来自不可信输入：转义可能被 Legado 当作规则/脚本标记的字符，
+    // 保证它们只会作为 CSS 属性字符串的一部分被解析。
+    .replace(/[<>@{}]/g, (c) => `\\${c.codePointAt(0).toString(16)} `)
+    .replace(/[\r\n]/g, ' ') + '"';
+}
+
+/** 表单字段名只允许常见 ASCII 命名字符，避免把页面可控文本拼进 Legado 规则模板。 */
+export function isSafeFormFieldName(name) {
+  return typeof name === 'string' && name.length > 0 && name.length <= 120 && /^[A-Za-z0-9_.\-\[\]]+$/.test(name);
+}
+
+/**
+ * Legado 规则会执行内嵌 JS：<js>...</js>、@js:...、{{...}} 等。
+ * 生成器只输出纯 @css 规则；任何页面数据把这些标记带进规则/搜索地址都视为注入并拒绝。
+ * 注意：searchUrl 中的 {{key}}/{{page}} 是唯一允许的占位符，调用方应先移除再检查。
+ */
+export function containsRuleScriptSyntax(value) {
+  return /<\s*\/?\s*js\b|@js\s*:|javascript\s*:|\{\{|\}\}|<\s*script\b/i.test(String(value ?? ''));
 }
 
 const GENERIC_URL_TOKENS = new Set([

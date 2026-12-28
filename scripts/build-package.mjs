@@ -1,6 +1,6 @@
 /**
  * 把正式版应用组装成 Windows 免安装目录：
- *   书源小助手-正式版1.0.0/
+ *   书源小助手-正式版1.0.1/
  *     书源小助手.vbs            双击隐式启动（推荐，无控制台）
  *     书源小助手（命令行）.cmd  备用启动方式（会保留一个控制台窗口）
  *     runtime/node.exe          随包携带的 Node 运行时，用户无需安装 Node
@@ -47,10 +47,13 @@ for (const name of ['COMPLIANCE.md', 'LICENSE', 'NOTICE.md', 'SECURITY.md', 'CON
 }
 for (const name of ['COMPLIANCE.md', 'LICENSE']) await fs.copyFile(path.join(root, name), path.join(target, name));
 // 去掉只用于界面自动化/截图测试的 devDependency，其余生产依赖随包。
+// cheerio-select 是 file: 依赖（node_modules 里是 junction）；解压到其他电脑后 junction 会失效，
+// 所以这里排除链接，改为把 vendor/cheerio-select 的真实文件复制进包内 node_modules。
 await fs.cp(path.join(root, 'node_modules'), path.join(appDir, 'node_modules'), {
   recursive: true,
-  filter: (src) => !/[\\/]node_modules[\\/]playwright-core(?:[\\/]|$)/.test(src),
+  filter: (src) => !/[\\/]node_modules[\\/](?:playwright-core|cheerio-select)(?:[\\/]|$)/.test(src),
 });
+await fs.cp(path.join(root, 'vendor', 'cheerio-select'), path.join(appDir, 'node_modules', 'cheerio-select'), { recursive: true });
 const packaged = {
   name: original.name,
   productName: `书源小助手（正式版 ${version}）`,

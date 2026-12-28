@@ -7,10 +7,10 @@ import { findTocNextPageAnchor, findContentNextPageAnchor, tocParentNodes } from
 import { contentNoiseMetrics } from './book.mjs';
 import {
   countReadableChars, isHttpProtocol, normalizeSpace, punctuationCount, resolveUrl, sameSite, stripTags,
-  titleMatches, truncate, isUrlRelatedToBook,
+  titleMatches, truncate, isUrlRelatedToBook, containsRuleScriptSyntax,
 } from './util.mjs';
 
-export const VALIDATOR_VERSION = '1.0.0';
+export const VALIDATOR_VERSION = '1.0.1';
 export const PILOT_LIMITS = Object.freeze({
   requiredBooks: 2,
   requiredChaptersPerBook: 2,
@@ -79,7 +79,7 @@ export function validateSchema(source) {
         errors.push(`${ruleName}.${key} 应为字符串`);
         continue;
       }
-      if (/@js:|<js|javascript:/i.test(value)) warnings.push(`${ruleName}.${key} 含脚本片段，但本工具只生成纯 @css 规则`);
+      if (containsRuleScriptSyntax(value)) errors.push(`${ruleName}.${key} 含脚本/模板注入片段，本工具只允许纯 @css 规则`);
     }
   }
   const checkList = (rule, name) => {
@@ -100,6 +100,14 @@ export function validateSchema(source) {
   if (!source.ruleSearch?.bookList || !source.ruleSearch?.name || !source.ruleSearch?.bookUrl) errors.push('ruleSearch 缺少 bookList/name/bookUrl 必要规则');
   if (!source.ruleToc?.chapterList || !source.ruleToc?.chapterName || !source.ruleToc?.chapterUrl) errors.push('ruleToc 缺少 chapterList/chapterName/chapterUrl 必要规则');
   if (!source.ruleContent?.content) errors.push('ruleContent.content 为空');
+  if (typeof source.searchUrl === 'string') {
+    const withoutAllowedPlaceholders = source.searchUrl
+      .replace(/\{\{key\}\}/g, '')
+      .replace(/\{\{page\}\}/g, '');
+    if (containsRuleScriptSyntax(withoutAllowedPlaceholders)) {
+      errors.push('searchUrl 含脚本/模板注入片段，只允许 {{key}}/{{page}} 占位符');
+    }
+  }
   try {
     const parsed = parseRuleUrl(source.searchUrl, source.bookSourceUrl || 'https://example.invalid');
     const u = new URL(parsed.template, source.bookSourceUrl || 'https://example.invalid');

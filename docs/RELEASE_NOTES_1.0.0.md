@@ -6,6 +6,8 @@
 - 发布仓库：<https://github.com/guanshendeyu/reading-book-source-builder>
 - 预构建资产：`booksource-pilot-1.0.0-win32-x64.zip`（Windows 10/11 x64；随附 `.sha256` 校验文件）
 
+> **历史版本提示：1.0.0 存在已在 1.0.1 修复的安全问题（IPv4 映射 IPv6 私网守卫绕过、DNS 重绑定、规则输出注入及 HTML 解析依赖漏洞）。请勿继续使用本页旧资产，升级到 [v1.0.1](https://github.com/guanshendeyu/reading-book-source-builder/releases/tag/v1.0.1) 或更新版本。**
+
 > **合规优先：仅限自建、已获授权、公版内容或明确允许自动化访问的公开 HTML 页面。** 不用于为盗版/未授权内容站点生成、采集或传播书源；不绕过登录、验证码、付费墙、DRM 或反爬。使用前请阅读仓库的 [COMPLIANCE.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/COMPLIANCE.md)。本项目与 Legado/原版阅读项目及任何网站均无隶属、赞助或背书关系。
 
 ## 这个版本是什么

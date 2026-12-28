@@ -7,6 +7,7 @@ import {
 import {
   normalizeSpace, hasReadableText, isNavText, looksLikeChromeText, resolveUrl, sameSite,
   looksLikeRejectedLink, cssQuote, isHttpProtocol, normalizeInputUrl, isUrlRelatedToBook,
+  isSafeFormFieldName, containsRuleScriptSyntax,
 } from './util.mjs';
 import { PilotError } from './fetcher.mjs';
 
@@ -47,6 +48,7 @@ function keywordControls($, form) {
     const type = String(el.attribs?.type || (tagName(el) === 'textarea' ? 'textarea' : 'text')).toLowerCase();
     if (!['text', 'search', 'textarea'].includes(type)) continue;
     if (!el.attribs?.name) continue;
+    if (!isSafeFormFieldName(el.attribs.name)) continue;
     const meta = [el.attribs.name, el.attribs.id || '', el.attribs.placeholder || '', el.attribs['aria-label'] || '', el.attribs.title || ''].join(' ');
     let score = 0;
     if (type === 'search') score += 10;
@@ -62,6 +64,7 @@ function keywordControls($, form) {
 }
 
 function buildFormTemplate($, form, pageUrl, charset, keywordInfo) {
+  if (!isSafeFormFieldName(keywordInfo?.name)) return null;
   let actionRaw = String(form.attribs?.action || '').trim();
   if (!actionRaw || actionRaw.startsWith('#')) actionRaw = pageUrl;
   let actionUrl;
@@ -73,13 +76,16 @@ function buildFormTemplate($, form, pageUrl, charset, keywordInfo) {
   if (!['http:', 'https:'].includes(actionUrl.protocol)) return null;
   actionUrl.hash = '';
   if (!sameSite(actionUrl.href, pageUrl)) return null;
+  // 搜索地址本身就是 Legado 模板；页面内容若带入脚本标记，直接放弃这个表单。
+  if (containsRuleScriptSyntax(actionUrl.href)) return null;
   const method = String(form.attribs?.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
   const isGbkLike = ['gbk', 'gb2312', 'gb18030'].includes(String(charset || '').toLowerCase());
   const searchCharset = isGbkLike ? 'gbk' : (String(charset || '').toLowerCase() === 'big5' ? 'big5' : 'utf-8');
   const pairs = [];
   const keywordEl = keywordInfo.el;
   const addPair = (name, value, alreadyEncoded = false) => {
-    if (!name || /[&=]/.test(name)) return;
+    // 字段名只允许安全 ASCII 命名；恶意/异常名字（如 <js>...、{{...}}）整项丢弃。
+    if (!isSafeFormFieldName(name)) return;
     const outValue = value === '{{key}}' ? '{{key}}' : alreadyEncoded ? value : encodeStatic(value);
     pairs.push(`${name}=${outValue}`);
   };
@@ -106,7 +112,10 @@ function buildFormTemplate($, form, pageUrl, charset, keywordInfo) {
   if (pairs.length === 1 && method === 'POST') return null;
   if (method === 'GET') {
     const existing = [];
-    for (const [k, v] of actionUrl.searchParams.entries()) existing.push(`${k}=${encodeStatic(v)}`);
+    for (const [k, v] of actionUrl.searchParams.entries()) {
+      if (!isSafeFormFieldName(k)) continue;
+      existing.push(`${k}=${encodeStatic(v)}`);
+    }
     const query = [...existing, ...pairs].join('&');
     const base = actionUrl.origin + actionUrl.pathname;
     const options = searchCharset !== 'utf-8' ? `,{"charset":${JSON.stringify(searchCharset)}}` : '';

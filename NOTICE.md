@@ -7,10 +7,15 @@
 | 包 | 本仓库锁定版本 | 许可证 | 用途 |
 |---|---|---|---|
 | `cheerio` | 1.2.0 | MIT | 本地 HTML 解析与 CSS 选择器兼容子集 |
+| `cheerio-select` | 2.1.0（`vendor/cheerio-select` 内嵌安全修补版） | BSD-2-Clause | `cheerio` 的 CSS/jQuery 选择器引擎；为适配已修复的 `css-select@7` / `css-what@8` / `domutils@4` 而做最小改动，详见该目录 `PATCHES.md` |
 | `iconv-lite` | 0.7.3 | MIT | UTF-8/GBK/Big5 等字符集解码/编码 |
 | `robots-parser` | 3.1.2 | MIT | 解析并遵守 robots.txt |
+| `undici` | 7.30.5 | MIT | 固定已校验 DNS 地址的连接调度器（Agent/dispatcher）；Node 全局 fetch 的底层实现 |
 
-完整传递依赖与版本由 `package-lock.json` 锁定；它们各自保留其原许可证，版权归各自作者所有。安装依赖时请一并遵守其许可证。
+完整传递依赖与版本由 `package-lock.json` 锁定；`package.json` 的 `overrides` 将存在已知拒绝服务公告的解析依赖
+（`parse5@8.1.1`、`domutils@4.1.2`、`domhandler@6.0.1`、`htmlparser2@12.0.0`、`css-select@7.0.0`、`css-what@8.1.0` 等）
+固定到已修复版本。它们各自保留其原许可证，版权归各自作者所有；安装依赖时请一并遵守其许可证。
+`vendor/cheerio-select` 保留原包的 `LICENSE`、`README.md` 与构建文件，修改说明见 `PATCHES.md`。
 
 ## 开发/测试依赖
 
@@ -33,4 +38,4 @@
 
 本仓库中的名称、链接与参考仅用于说明技术互操作与来源，不构成对任何第三方项目、站点、内容或服务的认可、授权或推荐。使用本项目及依赖前，请阅读 [COMPLIANCE.md](COMPLIANCE.md) 并确认你有合法权利与授权。
 
-最后更新：2026-12-28（对应正式版 `1.0.0`）。如发现第三方权属标注遗漏或不当，请按 [COMPLIANCE.md](COMPLIANCE.md) 第 6 节联系处理。
+最后更新：2026-12-28（对应正式版 `1.0.1`）。如发现第三方权属标注遗漏或不当，请按 [COMPLIANCE.md](COMPLIANCE.md) 第 6 节联系处理。

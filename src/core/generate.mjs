@@ -15,7 +15,7 @@ import {
   countReadableChars, punctuationCount, titleMatches, truncate, isUrlRelatedToBook,
 } from './util.mjs';
 
-export const PILOT_VERSION = '1.0.0';
+export const PILOT_VERSION = '1.0.1';
 const MAX_TOC_PAGES = 200;
 const MAX_CONTENT_PAGES = 12;
 
@@ -667,7 +667,19 @@ export async function generateBookSource(entryUrl, options = {}) {
       onProgress: (message) => update('validate', 'running', message),
     });
     report.localValidation = validation;
-    if (validation.status !== 'passed') {
+    const unsafeTemplate = !validation.schema?.ok
+      && validation.schema?.errors?.some((message) => /脚本|模板/.test(message));
+    if (unsafeTemplate) {
+      // 安全兜底：如果 schema 发现任何脚本/模板注入片段，连“失败草稿”都不返回，
+      // 避免用户从诊断区域手工复制后导入阅读器。
+      source = null;
+      report.error = {
+        code: 'UNSAFE_RULE_TEMPLATE',
+        message: '检测到规则或搜索地址含脚本/模板注入片段，已丢弃生成的规则，不会作为通过或草稿提供。',
+        stage: 'validate',
+      };
+    }
+    if (validation.status !== 'passed' && source) {
       source.bookSourceGroup = '正式版草稿·未通过';
       source.bookSourceComment = `【未通过本地全链路验收，仅作草稿，不建议导入】本次验收：${validation.summary}\n` + source.bookSourceComment;
     }
@@ -681,7 +693,9 @@ export async function generateBookSource(entryUrl, options = {}) {
       report.summary = `只部分通过本地验收：${validation.summary} 不建议作为正式可用书源，请查看各阶段原因。`;
     } else {
       update('validate', 'fail', validation.summary || '本地验收未通过');
-      report.summary = `已生成规则草稿，但本地全链路验收未通过：${validation.summary || '查看阶段原因'}`;
+      report.summary = unsafeTemplate
+        ? `检测到规则/搜索地址含脚本或模板注入片段，已丢弃生成的规则：${report.error.message}`
+        : `已生成规则草稿，但本地全链路验收未通过：${validation.summary || '查看阶段原因'}`;
     }
     return { source, report };
   } catch (error) {

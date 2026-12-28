@@ -1,9 +1,9 @@
 {
   "name": "booksource-pilot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "MIT",
-  "description": "阅读书源自建小工具（书源小助手，正式版 1.0.0）：合规优先，输入网址，自动生成并本地验证原版阅读 3.25 传统 JSON 书源。",
+  "description": "阅读书源自建小工具（书源小助手，正式版 1.0.1）：合规优先，输入网址，自动生成并本地验证原版阅读 3.25 传统 JSON 书源。",
   "repository": {
     "type": "git",
     "url": "https://github.com/guanshendeyu/reading-book-source-builder.git"
@@ -27,10 +27,27 @@
   },
   "dependencies": {
     "cheerio": "^1.2.0",
+    "cheerio-select": "file:vendor/cheerio-select",
     "iconv-lite": "^0.7.3",
-    "robots-parser": "^3.1.2"
+    "robots-parser": "^3.1.2",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1"
+  },
+  "overrides": {
+    "cheerio-select": "$cheerio-select",
+    "parse5": "8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.2",
+    "parse5-parser-stream": "8.1.1",
+    "domutils": "4.1.2",
+    "domhandler": "6.0.1",
+    "domelementtype": "3.0.0",
+    "htmlparser2": "12.0.0",
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
+    "nth-check": "3.0.1",
+    "dom-serializer": "3.2.0",
+    "boolbase": "2.0.0"
   }
 }
