@@ -15,9 +15,15 @@ import {
   countReadableChars, punctuationCount, titleMatches, truncate, isUrlRelatedToBook,
 } from './util.mjs';
 
-export const PILOT_VERSION = '1.0.1';
+export const PILOT_VERSION = '1.0.2';
 const MAX_TOC_PAGES = 200;
 const MAX_CONTENT_PAGES = 12;
+// 站点级分页探测：验证抽到的书可能只是短篇（目录只有一页）。再往同站搜索结果里
+// 多看几本，找到确实分页的书来推导 nextTocUrl；上限避免在大站点上无限请求。
+const MAX_TOC_PROBE_BOOKS = 16;
+// 推导 nextTocUrl 只需证明规则能连续翻几页；不为一本上千章的长书把整个目录抓完。
+const MAX_TOC_PROBE_PAGES = 4;
+const PROBE_STOP_CODES = new Set(['ROBOTS_DISALLOWED', 'ROBOTS_UNAVAILABLE', 'REQUEST_BUDGET', 'PRIVATE_ADDRESS', 'INVALID_URL']);
 
 const STAGE_LABELS = {
   fetch: '打开网站',
@@ -76,7 +82,7 @@ const FATAL_FETCH_CODES = new Set(['ROBOTS_DISALLOWED', 'ROBOTS_UNAVAILABLE', 'R
  * 3.25 的 BookChapterList 在 nextTocUrl 仅返回一个 URL 时逐页跟随，并在已见 URL 处防循环；
  * 这里按同一语义预演，遇到循环、空页、归属错误、超过页数上限等则拒绝生成“只含第一页”的半成品。
  */
-async function followTocPagination({ fetcher, tocDom, tocUrl, cand, ruleToc, firstChapters, bookUrl, onPage = null }) {
+async function followTocPagination({ fetcher, tocDom, tocUrl, cand, ruleToc, firstChapters, bookUrl, onPage = null, stopAfterPages = 0 }) {
   const firstAnchor = findTocNextPageAnchor(tocDom, tocUrl, cand.parentNode);
   if (!firstAnchor) return { ruleToc, chapters: firstChapters, pages: 1, pageSizes: [firstChapters.length], pagination: null };
   const nextTocUrl = nextPageRuleFromAnchor(tocDom, firstAnchor.anchor, firstAnchor.text);
@@ -141,6 +147,7 @@ async function followTocPagination({ fetcher, tocDom, tocUrl, cand, ruleToc, fir
     if (typeof onPage === 'function') {
       try { onPage({ pages, totalChapters: chapters.length, url: nextPage.url }); } catch { /* 进度回调不影响翻页 */ }
     }
+    if (stopAfterPages > 0 && pages >= stopAfterPages) break;
   }
   return { ruleToc: { ...ruleToc, nextTocUrl }, chapters, pages, pageSizes, pagination: { nextTocUrl, pages, pageSizes }, trace };
 }
@@ -226,6 +233,90 @@ async function attachContentPagination({ fetcher, samplePages, contentCand, cont
     measurements,
     pagination: { nextContentUrl, pages: measurements.map((m) => m.pages), perPageChars: measurements.map((m) => m.perPageChars) },
   };
+}
+
+/**
+ * 目录分页是“站点模板级”能力，不是某一本书的能力。如果用于验证的书恰好是单页目录的
+ * 短篇，它的目录里不会出现“下一页”，也就推导不出 nextTocUrl；但同站另一本长篇可能分页。
+ * 这里在验证书没有发现分页时，继续用搜索结果里的同站其它书寻找“有下一页且能翻完”的目录，
+ * 用同一套规则（chapterList 已确认可解析）推导 nextTocUrl。只返回真正翻完过的规则；
+ * 不会因为某本探测书失败就否定已经通过的验证书。
+ */
+async function probeSiteTocPagination({ fetcher, source, searchResults, skipBookUrls = [] }) {
+  const tried = [];
+  const ruleToc = source.ruleToc || {};
+  const detailTocRule = source.ruleBookInfo?.tocUrl || '';
+  const skip = new Set((skipBookUrls || []).filter(Boolean).map(normalizePageUrl));
+  let probed = 0;
+  for (const book of Array.isArray(searchResults) ? searchResults : []) {
+    if (probed >= MAX_TOC_PROBE_BOOKS) break;
+    const bookUrl = book?.bookUrl;
+    if (!bookUrl || skip.has(normalizePageUrl(bookUrl))) continue;
+    if (!sameSite(bookUrl, source.bookSourceUrl)) continue;
+    probed += 1;
+    const entry = { bookUrl, title: truncate(book.name || book.title || '', 48) };
+    tried.push(entry);
+    try {
+      const detailPage = await fetcher.getPage(bookUrl);
+      const detailDom = loadHtml(detailPage.html);
+      let tocUrl = '';
+      if (detailTocRule) {
+        try { tocUrl = extractField(detailDom, null, detailTocRule); } catch (error) {
+          entry.outcome = `目录入口规则执行失败：${truncate(error.message, 80)}`;
+          continue;
+        }
+      }
+      tocUrl = resolveUrl(tocUrl, detailPage.url);
+      if (!tocUrl || !sameSite(tocUrl, source.bookSourceUrl)) tocUrl = detailPage.url;
+      let tocPage = detailPage;
+      let tocDom = detailDom;
+      if (normalizePageUrl(tocUrl) !== normalizePageUrl(detailPage.url)) {
+        tocPage = await fetcher.getPage(tocUrl);
+        tocDom = loadHtml(tocPage.html);
+      }
+      entry.tocUrl = tocPage.url;
+      let extracted;
+      try {
+        extracted = extractChapters(tocDom, ruleToc, tocPage.url);
+      } catch (error) {
+        entry.outcome = `目录规则执行失败：${truncate(error.message, 80)}`;
+        continue;
+      }
+      if (extracted.error) { entry.outcome = truncate(extracted.error, 100); continue; }
+      entry.firstPageChapters = extracted.chapters.length;
+      if (extracted.chapters.length === 0) { entry.outcome = '目录第一页没有章节'; continue; }
+      const parents = tocParentNodes(tocDom, ruleToc.chapterList);
+      const anchor = findTocNextPageAnchor(tocDom, tocPage.url, parents);
+      if (!anchor) { entry.outcome = 'single-page'; continue; }
+      entry.nextLink = { text: anchor.text, href: anchor.href };
+      const nextTocUrl = nextPageRuleFromAnchor(tocDom, anchor.anchor, anchor.text);
+      if (!nextTocUrl) { entry.outcome = '无法生成稳定的下一页规则'; continue; }
+      const walked = await followTocPagination({
+        fetcher, tocDom, tocUrl: tocPage.url, cand: { parentNode: parents[0] || null },
+        ruleToc, firstChapters: extracted.chapters, bookUrl, stopAfterPages: MAX_TOC_PROBE_PAGES,
+      });
+      if (walked.error) { entry.outcome = `翻页验证失败：${truncate(walked.error, 160)}`; continue; }
+      if (walked.pages < 2) { entry.outcome = 'single-page'; continue; }
+      entry.outcome = 'paged';
+      entry.pages = walked.pages;
+      entry.pageSizes = walked.pageSizes;
+      entry.chapterCount = walked.chapters.length;
+      entry.truncated = walked.pages >= MAX_TOC_PROBE_PAGES;
+      return {
+        found: true, nextTocUrl: walked.ruleToc.nextTocUrl, tried,
+        probe: {
+          sourceBook: { title: entry.title, bookUrl, tocUrl: tocPage.url },
+          pages: walked.pages, pageSizes: walked.pageSizes, chapterCount: walked.chapters.length,
+          truncated: entry.truncated,
+          nextTocUrl: walked.ruleToc.nextTocUrl,
+        },
+      };
+    } catch (error) {
+      entry.outcome = `探测失败：${truncate(error?.message || String(error), 120)}`;
+      if (PROBE_STOP_CODES.has(error?.code)) break;
+    }
+  }
+  return { found: false, tried };
 }
 
 function publicAttempts(attempts) {
@@ -658,6 +749,33 @@ export async function generateBookSource(entryUrl, options = {}) {
       ruleToc: chosenToc.ruleToc,
       ruleContent: chosenContent.ruleContent,
     };
+    if (!source.ruleToc.nextTocUrl) {
+      // 抽到的验证书是单页目录时，它本身推导不出 nextTocUrl。分页规则是站点模板级的：
+      // 再看同站其它搜索结果，找到真正分页并且能翻完的目录，补上站点级 nextTocUrl。
+      try {
+        const probed = await probeSiteTocPagination({
+          fetcher: f, source, searchResults: chosen.searchResults,
+          skipBookUrls: [detailChoice.page.url, report.analysis.tocUrl],
+        });
+        if (probed.found) {
+          source.ruleToc = { ...source.ruleToc, nextTocUrl: probed.nextTocUrl };
+          chosenToc.ruleToc = source.ruleToc;
+          report.analysis.tocPaginationProbe = {
+            found: true, ...probed.probe,
+            triedBooks: probed.tried.map((x) => ({ title: x.title, bookUrl: x.bookUrl, outcome: x.outcome || '' })),
+          };
+          if (report.analysis.toc) report.analysis.toc.hasNextTocUrl = true;
+        } else {
+          report.analysis.tocPaginationProbe = {
+            found: false,
+            triedBooks: probed.tried.map((x) => ({ title: x.title, bookUrl: x.bookUrl, outcome: x.outcome || '' })),
+          };
+        }
+      } catch (error) {
+        // 分页探测只是补足站点级信息；探测失败不否定已经通过的验证书，但要留下诊断。
+        report.analysis.tocPaginationProbe = { found: false, error: truncate(error?.message || String(error), 160) };
+      }
+    }
 
     // ---------- 独立验证器重新联网验收 ----------
     begin('validate', '规则已生成，正在用独立请求重新执行搜索→详情→目录→正文验收…');

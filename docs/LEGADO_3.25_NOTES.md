@@ -43,7 +43,7 @@ Expected BEGIN_ARRAY but was BEGIN_OBJECT at line 1 column 2 path $
 
 因此对外复制/下载/预览统一输出**单元素数组** `[ {书源} ]`（`public/export-format.js` 的 `toLegadoImportValue` / `toLegadoImportText`）。内部生成、校验和报告仍使用单个对象。
 
-## 目录与正文分页兼容（1.0.1 当前行为）
+## 目录与正文分页兼容（1.0.2 当前行为）
 
 依据 3.25 `BookChapterList` / `BookContent`：
 
@@ -51,6 +51,7 @@ Expected BEGIN_ARRAY but was BEGIN_OBJECT at line 1 column 2 path $
 - 工具因此只生成“下一页”单锚点规则，并要求在当前页恰好命中 1 个有效链接；命中 >1 个会直接报错，不会静默只取第一个。目录/正文下一页最多分别跟随 200 页 / 12 页，超限或任何一页为空、循环、站外、重复时明确失败，不输出不完整结果。
 - 文字定位：`nextPageRuleFromAnchor` 使用 `:contains(<下一页文字>)`（如“下一页/下页/下一頁/下頁/Next”）并排除 `.disabled`、`[disabled]`、`[aria-disabled="true"]`、`href^="#"`、`href^="javascript"`；优先用锚点语义类名/语义父容器限定范围，避免布局翻页后固定的 `nth-of-type` 位置漂移。
 - **URL 片段处理**：原版阅读 3.25 的 `AnalyzeUrl` 对 GET URL 会把 `?` 后整段当查询参数解析。若下一页 href 带片段（如 `?chapter_page=2#section`），片段会被并入 `chapter_page` 的值并编码，服务器可能返回 404 或错误页，导致 APP 目录/正文只显示第一页。工具在 `nextTocUrl` / `nextContentUrl` 的字段规则末尾追加 Legado 正则替换后缀 `##[#].*$`（把 `#` 及后内容替换为空），APP 在解析绝对 URL 前先去片段。正则后缀由 Legado `SourceRule` 原生处理，不含 JS。
+- **站点级 nextTocUrl（1.0.2）**：`ruleToc` 对整个书源是共享的。若只从抽检到的书推导分页，抽到单页目录的短书时 `nextTocUrl` 缺失，同站长篇目录就会被 APP 停在第一页。1.0.2 在验证书没有发现分页时，继续在同站搜索结果里（最多 16 本）寻找有“下一页”的目录，用同一 `chapterList` 解析并最多试翻 4 页，成功后把推导出的 `nextTocUrl` 写入整站书源；验证书若本来已有分页则保持旧行为。`nextTocUrl` 在无“下一页”的短书上应提取为空，APP 正常停止，不会误翻“没有了/上一页”。该探测是抽样式补强，不等同于对全站所有书、所有分页模板的证明。
 
 ## 本地验证器只是兼容子集
 

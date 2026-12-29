@@ -235,6 +235,37 @@ test('目录分页探测不被评论“下一页”污染；目录翻页失败�
   assert.match(trace?.[0]?.nextRule || '', /a(?:\.next-page)?:contains\(下一页\)/);
 });
 
+test('站点级分页探测：抽到的两本书都是单页短篇，仍从同站长篇发现 nextTocUrl 并翻完目录', async () => {
+  // mixedpager：前三本短书（4 章）单页目录，最后的长书（9 章）分 3 页；搜索结果短书在前。
+  // 旧生成器只探测验证书（两本短书）的目录，生成的书源没有 nextTocUrl，导入后长书只显示第一页。
+  const { source, report } = await run('mixedpager');
+  assert.equal(report.status, 'passed', report.summary + ' ' + JSON.stringify(report.error || ''));
+  assert.ok(source);
+  assert.match(source.ruleToc.nextTocUrl || '', /^@css:a\.index-container-btn:contains\(下一页\)/);
+  assert.equal(report.analysis.toc.hasNextTocUrl, true);
+  assert.equal(report.analysis.toc.tocPages, 1, '用于抽检的两本短书目录本身只有一页');
+  assert.equal(report.analysis.toc.chapterCount, 4);
+  const probe = report.analysis.tocPaginationProbe;
+  assert.equal(probe?.found, true);
+  assert.match(probe.sourceBook?.title || '', /长卷/);
+  assert.equal(probe.pages, 3);
+  assert.deepEqual(probe.pageSizes, [4, 4, 1]);
+  assert.equal(probe.chapterCount, 9);
+  assert.equal(probe.nextTocUrl, source.ruleToc.nextTocUrl);
+  assert.deepEqual(probe.triedBooks.map((x) => x.outcome), ['single-page', 'single-page', 'paged']);
+  // 验证器对两本单页短书的验收仍通过；新规则在它们“没有了”的禁用翻页条上不会误翻。
+  assert.deepEqual(report.localValidation.books.map((b) => b.tocPages), [1, 1]);
+  for (const book of report.localValidation.books) assert.equal(book.status, 'passed', JSON.stringify(book));
+  // 有分页的验证书自己不触发站点探测（保持原有行为）。
+  const paged = await run('paged');
+  assert.equal(paged.report.analysis.tocPaginationProbe, undefined);
+  assert.equal(paged.source.ruleToc.nextTocUrl?.includes('a:contains(下一页)'), true);
+  // 全是单页目录的普通站点不会凭空造出 nextTocUrl。
+  const plain = await run('qingfeng');
+  assert.equal(plain.source.ruleToc.nextTocUrl, undefined);
+  assert.equal(plain.report.analysis.tocPaginationProbe?.found, false);
+});
+
 test('长目录：21 页 × 每页 10 章 = 210 章全部翻完合并，不再被旧的 12 页上限截断', async () => {
   const { source, report } = await run('longtoc');
   assert.equal(report.status, 'passed', report.summary + ' ' + JSON.stringify(report.error || ''));

@@ -1,6 +1,6 @@
 /**
  * 把正式版应用组装成 Windows 免安装目录：
- *   书源小助手-正式版1.0.1/
+ *   书源小助手-正式版1.0.2/
  *     书源小助手.vbs            双击隐式启动（推荐，无控制台）
  *     书源小助手（命令行）.cmd  备用启动方式（会保留一个控制台窗口）
  *     runtime/node.exe          随包携带的 Node 运行时，用户无需安装 Node
@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -138,5 +139,11 @@ await new Promise((resolve, reject) => {
     else { console.log('zip files/size:', stdout.trim()); resolve(); }
   });
 });
+// 发布校验文件：与以往 Release 一致，使用“大写 SHA-256 + 两个空格 + 文件名 + 换行”。
+// 每次打包后自动重新计算，避免 ZIP 重新生成后 .sha256 仍是旧值。
+const zipDigest = createHash('sha256').update(await fs.readFile(zipFile)).digest('hex').toUpperCase();
+const shaFile = `${zipFile}.sha256`;
+await fs.writeFile(shaFile, `${zipDigest}  ${path.basename(zipFile)}\n`, 'ascii');
 console.log('packaged:', target);
 console.log('zip:', zipFile);
+console.log('sha256:', shaFile, zipDigest);

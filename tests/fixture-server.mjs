@@ -606,6 +606,68 @@ async function handle(req, res, robotsText) {
       return send(page(`${c.title} - 噪声正文测试站`, body));
     }
   }
+  // 站型 14（仅测试）：同一站点里既有单页目录的短书，也有多页目录的长书。
+  // 搜索结果按“短书在前、长书在后”返回，验证抽到的两本书都只有一页目录；
+  // 旧生成器只看验证书的目录，因此不会生成 nextTocUrl，导入后长书只能看到第一页。
+  // 新生成器必须到同一站点的其它书里探测分页模板，再把 nextTocUrl 写进站点级书源。
+  if (site === 'mixedpager') {
+    const longBook = {
+      slug: 'songfeng-changjuan',
+      title: '松风长卷',
+      author: '林岚',
+      kind: '古典·长篇',
+      intro: '雪后山门的长卷，写一位抄书人沿着旧驿道慢慢走完的九段路。所有文字均为原创测试示例。',
+      chapters: Array.from({ length: 9 }, (_, i) => ({
+        title: `第${i + 1}章 长卷之${i + 1}`,
+        paragraphs: [
+          `《松风长卷》第${i + 1}章。清晨的雾还没散，沈砚背着旧书箱沿青石小路走向渡口。风里有松脂和潮水的气味，船桨轻轻碰着岸边，发出一声一声清脆的回响。`,
+          `远处的山影一层叠着一层，像没有翻完的书页。第${i + 1}段路还很长，同行的人把旧地图折好收进衣襟，说前面的路要一页一页地走，一处风景也不能漏掉。`,
+        ],
+      })),
+    };
+    const books = [...all, longBook];
+    const findBook = (slug) => books.find((b) => b.slug === slug) || null;
+    const pageSize = 4;
+    const head = '<header class="site-header"><a class="brand" href="/mixedpager/">混合分页测试站</a></header>';
+    const searchForm = '<form action="/mixedpager/search" method="get"><input name="keyword" placeholder="搜索书名"><button type="submit">搜索</button></form>';
+    if (parts.length === 1) {
+      return send(page('混合分页测试站 - 原创示例', `${head}<main><h1>混合分页测试站</h1>${searchForm}<p>本站同时收录短篇与长篇原创示例，用来验证“抽到的书是单页目录，站内其它书却分页”的情况。</p><div class="book-list">${books.map((b) => `<div class="book-item"><h3 class="book-title"><a href="/mixedpager/book/${b.slug}.html">${esc(b.title)}</a></h3><span class="author">${esc(b.author)}</span></div>`).join('')}</div></main>`));
+    }
+    if (parts[1] === 'search') {
+      const keyword = queryFor(req).keyword || '';
+      // 任意关键词都按“短书在前”的固定顺序返回，确保自动抽检恰好落在单页目录的书上。
+      return send(page(`搜索：${keyword} - 混合分页测试站`, `${head}<main><h1>搜索结果</h1><p>关于“${esc(keyword)}”，共 ${books.length} 本。</p><ul class="search-result-list">${books.map((b) => `<li class="search-result-item"><h3 class="book-title"><a href="/mixedpager/book/${b.slug}.html">${esc(b.title)}</a></h3><span class="author">${esc(b.author)}</span></li>`).join('')}</ul></main>`));
+    }
+    if (parts[1] === 'book') {
+      const b = findBook((parts[2] || '').replace(/\.html$/, ''));
+      if (!b) return notFound();
+      if (parts[3] === 'chapters') {
+        const totalPages = Math.ceil(b.chapters.length / pageSize);
+        let pageNo = 1;
+        if (parts[4]) {
+          const pm = /^page-(\d+)\.html$/.exec(parts[4]);
+          pageNo = pm ? Number(pm[1]) : 0;
+        }
+        if (pageNo < 1 || pageNo > totalPages) return notFound();
+        const start = (pageNo - 1) * pageSize;
+        const slice = b.chapters.slice(start, start + pageSize);
+        const items = slice.map((c, i) => `<a href="/mixedpager/read/${b.slug}/${start + i + 1}.html" title="${esc(c.title)}"><span>${esc(c.title)}</span></a>`).join('');
+        const prevHref = pageNo === 2 ? `/mixedpager/book/${b.slug}/chapters/` : `/mixedpager/book/${b.slug}/chapters/page-${pageNo - 1}.html`;
+        // 与故障站点一致的布局：翻页条放在目录列表上方的标题区，类是 alice-index-pager；
+        // 没有下一页时放一个 href="javascript:void(0);" 的 disabled-btn 占位，而不是真正可点的“下一页”。
+        const pager = `<div class="alice-index-pager">${pageNo > 1 ? `<a class="index-container-btn" href="${prevHref}">上一页</a>` : '<a class="index-container-btn disabled-btn" href="javascript:void(0);">没有了</a>'}<span class="index-range">${start + 1} - ${start + slice.length}章</span>${pageNo < totalPages ? `<a class="index-container-btn" href="/mixedpager/book/${b.slug}/chapters/page-${pageNo + 1}.html">下一页</a>` : '<a class="index-container-btn disabled-btn" href="javascript:void(0);">没有了</a>'}</div>`;
+        return send(page(`${b.title} 章节目录 第${pageNo}页 - 混合分页测试站`, `${head}<main><h1>${esc(b.title)}</h1><p>作者：<span class="author">${esc(b.author)}</span> · 共 ${b.chapters.length} 章</p><section class="alice-index-card alice-index-list-card"><div class="alice-index-title"><h2>章节目录</h2>${pager}</div><div class="alice-index-list">${items}</div></section></main>`));
+      }
+      return send(page(`${b.title} - 混合分页测试站`, `${head}<main><h1 class="book-name">${esc(b.title)}</h1><p>作者：<span class="author">${esc(b.author)}</span></p><div class="book-intro">${esc(b.intro)}</div><div class="book-actions"><a class="btn-chapter-select" href="/mixedpager/book/${b.slug}/chapters/">章节选择</a></div></main>`));
+    }
+    if (parts[1] === 'read') {
+      const b = findBook(parts[2]);
+      const m = /^(\d+)\.html$/.exec(parts[3] || '');
+      const c = b && m ? b.chapters[Number(m[1]) - 1] : null;
+      if (!c) return notFound();
+      return send(page(`${c.title} - 混合分页测试站`, `${head}<main><h1>${esc(c.title)}</h1><div id="rtext">${c.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}</div><nav class="chapter-nav"><a href="/mixedpager/book/${b.slug}/chapters/">目录</a></nav></main>`));
+    }
+  }
   return notFound();
 }
 
