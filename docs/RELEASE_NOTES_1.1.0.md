@@ -6,13 +6,13 @@
 - 发布仓库：<https://github.com/guanshendeyu/reading-book-source-builder>
 - 预构建资产：`booksource-pilot-1.1.0-win32-x64.zip`（Windows 10/11 x64；随附同名 `.sha256` 校验文件）
 
-> **界面与历史功能版本，建议升级。** 按 Apple Human Interface Guidelines（HIG）重做页面；新增一键清空网站链接、网站历史、书源历史，并可选择书源自动归档到哪个本机文件夹。1.0.1 的安全修复与 1.0.2 的站点级目录分页探测全部保留；书源生成/验证逻辑与导出格式未改。
+> **界面与历史功能版本，建议升级。** 页面重做使用了 **[dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)**（skill 名 `apple-design`，MIT）的 web build track、设计令牌与 HIG 参考；新增一键清空网站链接、网站历史、书源历史，并可选择书源自动归档到哪个本机文件夹。1.0.1 的安全修复与 1.0.2 的站点级目录分页探测全部保留；书源生成/验证逻辑与导出格式未改。该 skill 及 Apple 与本项目均无隶属、赞助或背书关系；详见 [NOTICE.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/NOTICE.md)。
 
 > **合规优先：仅限自建、已获授权、公版内容或明确允许自动化访问的公开 HTML 页面。** 使用前请阅读 [COMPLIANCE.md](https://github.com/guanshendeyu/reading-book-source-builder/blob/main/COMPLIANCE.md)。
 
 ## 界面重做
 
-以 `apple-design` skill 的 web build track 为依据（macOS-like 侧边栏用于常规宽度，iOS-like 底部标签栏用于窄窗口）：
+以 **[dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)** 的 `apple-design` skill / web build track 为依据（使用了 `references/web-build.md`、`references/tokens.md`、`references/hig/` 与 `scripts/contrast.mjs`；macOS-like 侧边栏用于常规宽度，iOS-like 底部标签栏用于窄窗口）：
 
 - **自适应导航**：≥900px 显示左侧 260px 侧边栏（制作 / 历史 / 设置）与顶部工具栏；<900px 改为底部浮动玻璃标签栏。切换时功能不消失，仅呈现方式改变（`layout.md › Adaptability`、`materials.md › Liquid Glass`：玻璃只用于导航功能层，不用在内容卡片）。
 - **跟随系统外观**：只用 `prefers-color-scheme` 的浅色/深色令牌，不提供 App 内主题开关（`dark-mode.md › Best practices`）。另响应 `prefers-reduced-motion`、`prefers-reduced-transparency`、`prefers-contrast: more`；键盘焦点可见。

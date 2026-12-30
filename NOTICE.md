@@ -30,6 +30,12 @@
 - **Node.js**：本仓库不提交 Node 运行时二进制；打包脚本从用户本机复制官方 Node 运行时用于 Windows 免安装包。Node.js 属其各自权利人并适用其许可证。
 - **Lit2Go**：只作为早期公开公版教育类测试候选被本地试验记录过一次（未随仓库分发其内容、截图或数据）；与该项目无关联或背书。
 
+## 设计参考：apple-design-skill
+
+- **项目**：[dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)（skill 名 `apple-design`，MIT）。
+- **本项目中的用途**：1.1.0 的页面重构（布局、导航、控件、浅/深色语义色、无障碍与交互确认）使用了该仓库的 `references/web-build.md`、`references/tokens.md` 与 `references/hig/` 中的设计参考，并运行其 `scripts/contrast.mjs` 核对对比度。仅作为设计/验证参考使用，本项目不内嵌或重新分发该 skill 的源码、提示词或 Apple HIG 文本。
+- **归属说明**：该 skill 的代码、策划指南与跨平台笔记采用 MIT 许可；其 `references/hig/` 中的 guideline 文本来自 Apple Inc. 公开发布的 Human Interface Guidelines，不属于该 MIT 许可范围。该项目与 Apple 无关联，也未获得 Apple 背书；本项目与该 skill 的作者同样无隶属、赞助或背书关系。
+
 ## 原创测试数据声明
 
 `tests/fixtures-data.mjs` 与自建夹具中的小说名、作者名、章节名、正文段落均为本项目为离线回归原创的虚构示例文本，不来自任何真实小说或第三方站点；站点名“清风书阁/寒山书社/竹语书斋/莲花书舍/梅岭书屋/柳岸书坊/…”等仅作测试标识。`docs/screenshots/` 与本机界面中的结果截图只展示该原创夹具的本地运行结果，不含真实第三方站点内容。
