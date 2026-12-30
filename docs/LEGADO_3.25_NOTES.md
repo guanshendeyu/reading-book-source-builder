@@ -43,7 +43,7 @@ Expected BEGIN_ARRAY but was BEGIN_OBJECT at line 1 column 2 path $
 
 因此对外复制/下载/预览统一输出**单元素数组** `[ {书源} ]`（`public/export-format.js` 的 `toLegadoImportValue` / `toLegadoImportText`）。内部生成、校验和报告仍使用单个对象。
 
-## 目录与正文分页兼容（1.1.0 当前仍适用，1.0.2 起的行为）
+## 目录与正文分页兼容（1.1.1 当前仍适用，1.0.2 起的行为）
 
 依据 3.25 `BookChapterList` / `BookContent`：
 

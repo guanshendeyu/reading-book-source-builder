@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-  <title>书源小助手 · 正式版 1.1.0</title>
+  <title>书源小助手 · 1.1.1</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -43,7 +43,7 @@
 
       <div class="sidebar-foot">
         <span class="local-status"><i aria-hidden="true"></i>仅在这台电脑上运行</span>
-        <span class="version-line">书源小助手 · 正式版 <span id="version-foot">1.1.0</span></span>
+        <span class="version-line">书源小助手 <span id="version-foot">1.1.1</span></span>
       </div>
     </aside>
 
@@ -60,10 +60,6 @@
         </div>
         <div class="toolbar-trailing">
           <span class="target-pill">原版阅读 <b>3.25</b> · 传统 JSON</span>
-          <button id="toolbar-clear-btn" class="btn btn-plain toolbar-clear" type="button" title="清空网站链接、网站历史与书源历史" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
-            <span>清空</span>
-          </button>
         </div>
       </header>
 
@@ -84,14 +80,17 @@
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3c3.2 2.5 4.8 5.5 4.8 9s-1.6 6.5-4.8 9c-3.2-2.5-4.8-5.5-4.8-9S8.8 5.5 12 3Z"/></svg>
                   </span>
                   <input id="site-url" name="url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://www.example.com/" aria-describedby="url-help" required>
-                  <button id="clear-url-btn" class="field-clear" type="button" aria-label="清空网站链接" title="清空网站链接" disabled>
+                </div>
+                <div class="url-actions">
+                  <button id="clear-url-btn" class="btn btn-secondary clear-url-btn" type="button" aria-label="清空网站链接" title="清空网站链接" disabled>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>
+                    <span>清空网站链接</span>
+                  </button>
+                  <button id="start-btn" class="btn btn-primary start-btn" type="submit">
+                    <span class="btn-text">开始制作</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
                   </button>
                 </div>
-                <button id="start-btn" class="btn btn-primary start-btn" type="submit">
-                  <span class="btn-text">开始制作</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
-                </button>
               </div>
               <p id="url-help" class="field-help">只填网站首页即可，测试用的书名由工具从站内自动挑选。</p>
 
@@ -154,7 +153,7 @@
           <header class="page-head page-head-row">
             <div>
               <h1 id="history-title" class="page-title">历史</h1>
-              <p class="page-sub">只保存在这台电脑上。清空记录不会影响已经导入到阅读 App 的书源。</p>
+              <p class="page-sub">只保存在这台电脑上。清空记录不会清空当前输入的网址，也不会影响已经导入到阅读 App 的书源。</p>
             </div>
             <button id="history-clear-all" class="btn btn-danger-quiet" type="button">清空所有记录…</button>
           </header>
@@ -194,7 +193,7 @@
         <section class="page" id="view-settings" data-view-panel="settings" aria-labelledby="settings-title" hidden>
           <header class="page-head">
             <h1 id="settings-title" class="page-title">设置</h1>
-            <p class="page-sub">管理书源文件的保存位置，以及本机历史记录。</p>
+            <p class="page-sub">管理书源文件的保存位置与归档方式。</p>
           </header>
 
           <section class="section" aria-labelledby="source-files-title">
@@ -233,25 +232,6 @@
             <div id="settings-error" class="form-error settings-error" role="alert" hidden></div>
           </section>
 
-          <section class="section" aria-labelledby="history-settings-title">
-            <div class="section-head">
-              <h2 id="history-settings-title">历史记录</h2>
-            </div>
-            <div class="grouped-list">
-              <div class="setting-row">
-                <div class="setting-main">
-                  <div class="setting-title">本机记录</div>
-                  <p id="settings-history-counts" class="setting-desc">读取中…</p>
-                </div>
-                <div class="setting-actions setting-actions-wrap">
-                  <button id="settings-clear-websites" class="btn btn-plain btn-small" type="button">清空网站历史…</button>
-                  <button id="settings-clear-sources" class="btn btn-plain btn-small" type="button">清空书源历史…</button>
-                  <button id="settings-clear-all" class="btn btn-danger-quiet btn-small" type="button">清空所有记录…</button>
-                </div>
-              </div>
-            </div>
-          </section>
-
           <section class="section" aria-labelledby="about-title">
             <div class="section-head">
               <h2 id="about-title">关于</h2>
@@ -262,7 +242,7 @@
                   <div class="setting-title">书源小助手</div>
                   <p class="setting-desc">原版阅读 3.25 传统 JSON 书源 · 纯本机工具</p>
                 </div>
-                <span class="about-version">正式版 <span id="about-version">1.1.0</span></span>
+                <span class="about-version">版本 <span id="about-version">1.1.1</span></span>
               </div>
               <div class="setting-row about-row">
                 <div class="setting-main">
@@ -274,7 +254,7 @@
           </section>
 
           <footer class="app-footer">
-            <p>书源小助手 <span class="dot-sep">·</span> 正式版 <span id="version-foot-settings">1.1.0</span> <span class="dot-sep">·</span> 网站改版后书源可能失效</p>
+            <p>书源小助手 <span id="version-foot-settings">1.1.1</span> <span class="dot-sep">·</span> 网站改版后书源可能失效</p>
           </footer>
         </section>
       </main>

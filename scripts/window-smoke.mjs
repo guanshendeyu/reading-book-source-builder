@@ -21,7 +21,7 @@ const freePort = () => new Promise((resolve, reject) => {
   srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); });
 });
 const packageVersion = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
-const packageDir = path.join(root, 'dist', `书源小助手-正式版${packageVersion}`);
+const packageDir = path.join(root, 'dist', `书源小助手-${packageVersion}`);
 const cdpPort = await freePort();
 const smokeDataDir = path.join(outDir, 'smoke-data');
 await fs.rm(smokeDataDir, { recursive: true, force: true });

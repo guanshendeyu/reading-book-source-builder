@@ -15,7 +15,7 @@ import {
   countReadableChars, punctuationCount, titleMatches, truncate, isUrlRelatedToBook,
 } from './util.mjs';
 
-export const PILOT_VERSION = '1.1.0';
+export const PILOT_VERSION = '1.1.1';
 const MAX_TOC_PAGES = 200;
 const MAX_CONTENT_PAGES = 12;
 // 站点级分页探测：验证抽到的书可能只是短篇（目录只有一页）。再往同站搜索结果里

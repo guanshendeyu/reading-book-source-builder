@@ -1,6 +1,6 @@
 /**
  * 把正式版应用组装成 Windows 免安装目录：
- *   书源小助手-正式版1.1.0/
+ *   书源小助手-1.1.1/
  *     书源小助手.vbs            双击隐式启动（推荐，无控制台）
  *     书源小助手（命令行）.cmd  备用启动方式（会保留一个控制台窗口）
  *     runtime/node.exe          随包携带的 Node 运行时，用户无需安装 Node
@@ -18,7 +18,7 @@ const dist = path.join(root, 'dist');
 const original = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const version = original.version;
 // 版本化目录与 ZIP：旧版本可能仍在用户窗口中运行并锁定文件，不覆盖正在使用的实例。
-const target = path.join(dist, `书源小助手-正式版${version}`);
+const target = path.join(dist, `书源小助手-${version}`);
 const zipFile = path.join(dist, `booksource-pilot-${version}-win32-x64.zip`);
 
 if (process.platform !== 'win32' || !/node\.exe$/i.test(process.execPath)) throw new Error('打包需要在 Windows 上用 node.exe 运行');
@@ -57,7 +57,7 @@ await fs.cp(path.join(root, 'node_modules'), path.join(appDir, 'node_modules'), 
 await fs.cp(path.join(root, 'vendor', 'cheerio-select'), path.join(appDir, 'node_modules', 'cheerio-select'), { recursive: true });
 const packaged = {
   name: original.name,
-  productName: `书源小助手（正式版 ${version}）`,
+  productName: `书源小助手 ${version}`,
   version: original.version,
   private: true,
   description: original.description,
@@ -90,7 +90,7 @@ const cmd = [
 await fs.writeFile(path.join(target, '书源小助手（命令行）.cmd'), cmd, 'ascii');
 
 const guide = [
-  `书源小助手 正式版${version} · 原版阅读 3.25 传统 JSON 书源`,
+  `书源小助手${version} · 原版阅读 3.25 传统 JSON 书源`,
   '',
   '怎么使用',
   '1. 双击「书源小助手.vbs」打开独立本地窗口（Windows 10/11 自带 Microsoft Edge 即可，无需安装 Node 或浏览器插件）。',
@@ -117,7 +117,7 @@ const guide = [
   '- 生成的规则只在你点击下载的 JSON 文件里；本工具不提供云端书源库。',
   '- 错误排查日志（如果启动失败）：%LOCALAPPDATA%\\BookSourcePilot\\launcher.log。',
   '',
-  `正式版版本：${original.version} · 导入菜单名称以你手机上的阅读 3.25 实际版本为准。`,
+  `版本：${original.version} · 导入菜单名称以你手机上的阅读 3.25 实际版本为准。`,
   '',
 ].join('\r\n');
 await fs.writeFile(path.join(target, '使用说明.txt'), guide, 'utf8');

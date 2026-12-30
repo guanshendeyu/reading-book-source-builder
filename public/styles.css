@@ -158,7 +158,6 @@ svg { display: block; }
 .nav-item svg,
 .tab svg,
 .btn svg,
-.field-clear svg,
 .url-icon svg,
 .guard-chips svg,
 .progress-foot svg,
@@ -256,8 +255,6 @@ svg { display: block; }
   white-space: nowrap;
 }
 .target-pill b { color: var(--label); font-weight: 600; }
-.toolbar-clear { min-height: 44px; padding: 0 8px; gap: 4px; font-size: var(--text-subhead); }
-.toolbar-clear svg { width: 18px; height: 18px; }
 
 /* ---------- Bottom tab bar (compact) ---------- */
 .tabbar {
@@ -386,14 +383,14 @@ svg { display: block; }
   box-shadow: var(--shadow-card);
 }
 .field-label { display: block; margin-bottom: var(--space-2); color: var(--label); font-size: var(--text-subhead); font-weight: 600; }
-.url-row { display: flex; align-items: stretch; gap: var(--space-2); flex-wrap: wrap; }
+.url-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .url-field {
-  flex: 1 1 260px;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: 52px;
-  padding: 0 var(--space-2) 0 var(--space-4);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-md);
   background: var(--fill-2);
   transition: box-shadow var(--dur-fast) ease-out, background var(--dur-fast) ease-out;
@@ -415,24 +412,11 @@ svg { display: block; }
   font-weight: 400;
 }
 #site-url::placeholder { color: var(--placeholder); opacity: 1; }
-.field-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--label-2);
-  cursor: pointer;
-  flex: none;
-}
-.field-clear svg { width: 21px; height: 21px; }
-.field-clear:not(:disabled):hover { background: var(--fill); }
-.field-clear:disabled { opacity: 0.35; cursor: default; }
-.start-btn { flex: 0 0 auto; min-height: 52px; padding: 0 var(--space-6); }
+.url-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
+.url-actions .btn { width: 100%; min-height: 52px; padding: 0 var(--space-3); white-space: nowrap; }
+.url-actions .btn svg { width: 19px; height: 19px; }
+.clear-url-btn { font-weight: 600; }
+.start-btn { min-height: 52px; }
 .start-btn svg { width: 20px; height: 20px; }
 .field-help { margin: 10px 0 0; color: var(--label-2); font-size: var(--text-footnote); line-height: 1.25rem; }
 
@@ -904,9 +888,7 @@ svg { display: block; }
   .target-pill { display: none; }
   .page { padding-top: 20px; }
   .make-card, .progress-card, .result-card { padding: var(--space-4); }
-  .url-row { flex-direction: column; }
-  .url-field { flex: 0 0 auto; width: 100%; }
-  .url-row .start-btn { width: 100%; }
+  .url-actions .btn { min-height: 48px; }
   .start-btn { min-height: 48px; }
   .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .import-steps { grid-template-columns: 1fr; }
@@ -931,6 +913,10 @@ svg { display: block; }
 @media (max-width: 400px) {
   .result-hero { gap: var(--space-3); }
   .book-no { flex-basis: 100%; }
+}
+@media (max-width: 380px) {
+  .url-actions .btn { padding: 0 8px; gap: 4px; font-size: var(--text-subhead); }
+  .url-actions .btn svg { display: none; }
 }
 
 /* ---------- Accessibility preferences ---------- */

@@ -6,7 +6,7 @@
 - 报告更新：2026-12-28
 - 公开说明：本报告已去除内部测试期间使用的第三方站点 URL、书名、章节名、用户书源和诊断数据；本仓库不包含真实站点内容、真实导出书源或用户截图。
 
-> 历史版本说明：本报告记录的是 `1.0.0` 公开首发时的验证结果。`1.0.1` 是安全修复版（见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)）；`1.0.2` 是目录分页修复版（见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)）；`1.1.0` 使用 [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) 重做界面，并新增网站/书源历史、一键清空与可配置书源文件夹（见 [RELEASE_NOTES_1.1.0.md](RELEASE_NOTES_1.1.0.md)）。版本号变化不改变本报告记录的历史结果。
+> 历史版本说明：本报告记录的是 `1.0.0` 公开首发时的验证结果。`1.0.1` 是安全修复版（见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)）；`1.0.2` 是目录分页修复版（见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)）；`1.1.0` 使用 [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill) 重做界面，并新增网站/书源历史、一键清空与可配置书源文件夹（见 [RELEASE_NOTES_1.1.0.md](RELEASE_NOTES_1.1.0.md)）；`1.1.1` 调整输入区按钮布局并分离清空网站链接与清空历史（见 [RELEASE_NOTES_1.1.1.md](RELEASE_NOTES_1.1.1.md)）。版本号变化不改变本报告记录的历史结果。
 
 > 合规前置声明：本工具只面向自建、已获授权、公版或明确允许自动访问的公开页面。请不要使用本报告或本项目去为盗版/未授权内容站点生成、采集或传播书源。详见仓库根目录 [COMPLIANCE.md](../COMPLIANCE.md)。
 

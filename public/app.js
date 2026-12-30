@@ -598,7 +598,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 正式版 ${report.version} · 验证器 ${report.validatorVersion || '1.1.0'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.1.1'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
@@ -642,10 +642,6 @@ function updateHistoryUi() {
   setDisabled('clear-websites-btn', wc === 0);
   setDisabled('clear-sources-btn', sc === 0);
   setDisabled('history-clear-all', total === 0);
-  setDisabled('settings-clear-websites', wc === 0);
-  setDisabled('settings-clear-sources', sc === 0);
-  setDisabled('settings-clear-all', total === 0);
-  setDisabled('toolbar-clear-btn', state.busy || total === 0);
   const settings = h.settings || {};
   setDisabled('source-dir-reset-btn', !settings.sourceDir || settings.sourceDir === settings.defaultSourceDir);
 }
@@ -751,8 +747,6 @@ function renderSettings() {
   if (input && document.activeElement !== input) input.value = settings.sourceDir || '';
   const defaultNode = $('source-dir-default');
   if (defaultNode) defaultNode.textContent = settings.defaultSourceDir ? `默认文件夹：${settings.defaultSourceDir}` : '';
-  const countNode = $('settings-history-counts');
-  if (countNode) countNode.textContent = `网站历史 ${h.websites.length} 条 · 书源历史 ${h.sources.length} 条。只保存在这台电脑上。`;
   updateHistoryUi();
 }
 
@@ -797,7 +791,6 @@ function openClearDialog(scope) {
   const summary = [];
   if (includeWebsites) summary.push(['网站历史', `${wc} 条`]);
   if (includeSources) summary.push(['书源历史', `${sc} 条`]);
-  if (includeWebsites) summary.push(['当前输入的网址', '将清空']);
   $('clear-summary').replaceChildren(...summary.map(([label, value]) => el('li', {}, el('span', { text: label }), el('b', { text: value }))));
   const savedCount = h.sources.filter((x) => x.savedPath).length;
   const canDeleteFiles = includeSources && savedCount > 0;
@@ -832,14 +825,8 @@ async function confirmClear() {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw makeError(data.error || '清空失败，请稍后再试');
-    if (scope === 'all' || scope === 'websites') {
-      $('site-url').value = '';
-      updateClearUrlState();
-      showFormError('');
-    }
     closeClearDialog();
     await loadHistory();
-    if (scope === 'all' || scope === 'websites') renderRecentSites();
     const what = scope === 'all' ? '所有记录' : scope === 'websites' ? '网站历史' : '书源历史';
     if (data.fileErrors?.length) {
       toast(`已清空${what}，但有 ${data.fileErrors.length} 个文件未能删除：${data.fileErrors[0]}`, 4800);
@@ -956,13 +943,9 @@ async function init() {
     if (isView(view)) setView(view, { updateHash: false });
   });
 
-  $('toolbar-clear-btn').addEventListener('click', () => openClearDialog('all'));
   $('history-clear-all').addEventListener('click', () => openClearDialog('all'));
   $('clear-websites-btn').addEventListener('click', () => openClearDialog('websites'));
   $('clear-sources-btn').addEventListener('click', () => openClearDialog('sources'));
-  $('settings-clear-websites').addEventListener('click', () => openClearDialog('websites'));
-  $('settings-clear-sources').addEventListener('click', () => openClearDialog('sources'));
-  $('settings-clear-all').addEventListener('click', () => openClearDialog('all'));
 
   const dialog = $('clear-dialog');
   $('clear-cancel-btn').addEventListener('click', closeClearDialog);
