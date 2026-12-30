@@ -6,7 +6,7 @@ import path from 'node:path';
 import { startFixtureServer } from './fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
 
-const TEST_TOKEN = 'pilot-test-token-1.0.3-auth-0123456789';
+const TEST_TOKEN = 'pilot-test-token-1.0.3.123019-auth-0123456789';
 const authHeaders = { Authorization: `Bearer ${TEST_TOKEN}` };
 
 let fixture;
@@ -57,7 +57,7 @@ test('本机 API：健康检查、任务进度、通过结果与安全响应头'
   assert.equal(health.ok, true);
   assert.equal(health.allowPrivate, true);
   assert.equal(health.demoSites.length, 1);
-  assert.equal(health.version, '1.0.3');
+  assert.equal(health.version, '1.0.3.123019');
 
   const homeRes = await fetch(demoServer.url + '/');
   assert.equal(homeRes.status, 200);
