@@ -33,7 +33,7 @@
 ## 设计参考：apple-design-skill
 
 - **项目**：[dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)（skill 名 `apple-design`，MIT）。
-- **本项目中的用途**：1.1.0 的页面重构（布局、导航、控件、浅/深色语义色、无障碍与交互确认）使用了该仓库的 `references/web-build.md`、`references/tokens.md` 与 `references/hig/` 中的设计参考，并运行其 `scripts/contrast.mjs` 核对对比度。仅作为设计/验证参考使用，本项目不内嵌或重新分发该 skill 的源码、提示词或 Apple HIG 文本。
+- **本项目中的用途**：1.0.3 的页面重构（布局、导航、控件、浅/深色语义色、无障碍与交互确认）使用了该仓库的 `references/web-build.md`、`references/tokens.md` 与 `references/hig/` 中的设计参考，并运行其 `scripts/contrast.mjs` 核对对比度。仅作为设计/验证参考使用，本项目不内嵌或重新分发该 skill 的源码、提示词或 Apple HIG 文本。
 - **归属说明**：该 skill 的代码、策划指南与跨平台笔记采用 MIT 许可；其 `references/hig/` 中的 guideline 文本来自 Apple Inc. 公开发布的 Human Interface Guidelines，不属于该 MIT 许可范围。该项目与 Apple 无关联，也未获得 Apple 背书；本项目与该 skill 的作者同样无隶属、赞助或背书关系。
 
 ## 原创测试数据声明
@@ -44,4 +44,4 @@
 
 本仓库中的名称、链接与参考仅用于说明技术互操作与来源，不构成对任何第三方项目、站点、内容或服务的认可、授权或推荐。使用本项目及依赖前，请阅读 [COMPLIANCE.md](COMPLIANCE.md) 并确认你有合法权利与授权。
 
-最后更新：2026-12-30（对应版本 `1.1.1`）。如发现第三方权属标注遗漏或不当，请按 [COMPLIANCE.md](COMPLIANCE.md) 第 6 节联系处理。
+最后更新：2026-12-30（对应版本 `1.0.3`）。如发现第三方权属标注遗漏或不当，请按 [COMPLIANCE.md](COMPLIANCE.md) 第 6 节联系处理。
