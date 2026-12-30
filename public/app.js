@@ -598,7 +598,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.4'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.5'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
@@ -898,21 +898,84 @@ async function resetSourceDir() {
   }
 }
 
-async function openSourceDir() {
-  showSettingsError('');
-  const button = $('source-dir-open-btn');
+function closeFolderDialog() {
+  const dialog = $('folder-dialog');
+  if (dialog?.open) dialog.close();
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function showFolderDialog() {
+  const dialog = $('folder-dialog');
+  const list = $('folder-files');
+  const errorBox = $('folder-dialog-error');
+  errorBox.hidden = true;
+  errorBox.textContent = '';
+  $('folder-dialog-path').textContent = historyData().settings.sourceDir || '读取中…';
+  list.replaceChildren(el('div', { class: 'folder-empty', text: '正在读取文件夹…' }));
+  if (!dialog.open) dialog.showModal();
+  try {
+    const response = await fetch('/api/settings/source-dir/files', { cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw makeError(data.error || '无法读取书源文件夹');
+    $('folder-dialog-path').textContent = data.sourceDir || '';
+    if (!data.files?.length) {
+      list.replaceChildren(el('div', { class: 'folder-empty', text: '文件夹里还没有由本工具保存的书源 JSON。生成一次书源后会自动出现在这里。' }));
+      return;
+    }
+    list.replaceChildren(...data.files.map((file) => el('div', { class: 'folder-file' },
+      el('span', { class: 'folder-file-name', text: file.name }),
+      el('span', { class: 'folder-file-meta', text: `${formatFileSize(file.size)} · ${friendlyTime(file.modifiedAt)}` }),
+    )));
+  } catch (error) {
+    list.replaceChildren();
+    errorBox.textContent = error?.userMessage || error?.message || '无法读取书源文件夹';
+    errorBox.hidden = false;
+  }
+}
+
+async function copyFolderPath() {
+  const text = $('folder-dialog-path').textContent.trim();
+  if (!text || text === '读取中…') return;
+  let ok = false;
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); ok = true; }
+  } catch { /* fallback below */ }
+  if (!ok) {
+    try {
+      const area = el('textarea', { style: 'position:fixed;left:-9999px;top:0', readonly: 'readonly' });
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      ok = document.execCommand('copy');
+      area.remove();
+    } catch { ok = false; }
+  }
+  toast(ok ? '已复制文件夹路径' : '浏览器不允许自动复制，请手动选择路径');
+}
+
+async function openExplorerFolder() {
+  const button = $('explorer-open-btn');
+  const errorBox = $('folder-dialog-error');
   const original = button.textContent;
   button.disabled = true;
   button.textContent = '正在打开…';
+  errorBox.hidden = true;
   try {
     const response = await fetch('/api/settings/source-dir/open', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw makeError(data.error || '无法打开文件夹');
-    toast('已打开书源文件夹');
+    toast('已请求在资源管理器中打开；若没有弹出，请使用“复制路径”');
   } catch (error) {
-    showSettingsError(error?.userMessage || error?.message || '无法打开文件夹');
+    errorBox.textContent = error?.userMessage || error?.message || '无法打开文件夹，请使用“复制路径”';
+    errorBox.hidden = false;
   } finally {
     button.disabled = false;
     button.textContent = original;
@@ -965,10 +1028,14 @@ async function init() {
   $('source-dir-pick-btn').addEventListener('click', () => saveSourceDir('', { picker: true }));
   $('source-dir-save-btn').addEventListener('click', () => saveSourceDir($('source-dir-input').value));
   $('source-dir-reset-btn').addEventListener('click', resetSourceDir);
-  $('source-dir-open-btn').addEventListener('click', openSourceDir);
+  $('source-dir-open-btn').addEventListener('click', showFolderDialog);
   $('source-dir-input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); saveSourceDir($('source-dir-input').value); }
   });
+  $('folder-close-btn').addEventListener('click', closeFolderDialog);
+  $('folder-copy-path-btn').addEventListener('click', copyFolderPath);
+  $('explorer-open-btn').addEventListener('click', openExplorerFolder);
+  $('folder-dialog').addEventListener('click', (event) => { if (event.target === $('folder-dialog')) closeFolderDialog(); });
 
   const initialView = location.hash.replace(/^#/, '');
   setView(isView(initialView) ? initialView : 'make', { updateHash: false, refresh: false });

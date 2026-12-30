@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Fetcher, PilotError } from './core/fetcher.mjs';
 import { generateBookSource, PILOT_VERSION, PILOT_LIMITATIONS } from './core/generate.mjs';
-import { HistoryStore, defaultDataDir, defaultSourcesDir } from './history-store.mjs';
+import { HistoryStore, defaultDataDir } from './history-store.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -66,6 +66,19 @@ async function readJson(req, res, limit = 16 * 1024) {
   }
 }
 
+/** 以真实创建目录 + 写探针文件判断该目录是否可写（打包后的程序在受限环境下可能无权写入某些位置）。 */
+async function canUseDirectory(dir) {
+  try {
+    await fs.mkdir(dir, { recursive: true });
+    const probe = path.join(dir, `.pilot-write-test-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
+    await fs.writeFile(probe, 'ok', 'utf8');
+    await fs.unlink(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 仅用于 Windows 桌面版：弹出一个系统原生的“选择文件夹”窗口，返回绝对路径。
  * 脚本不拼接任何用户输入到代码里，路径以 PowerShell 单引号字面量传入。
@@ -113,15 +126,9 @@ async function openLocalFolder(dir) {
   await fs.mkdir(dir, { recursive: true });
   if (process.platform === 'win32') {
     const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
-    const memberDefinition = [
-      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
-      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);',
-      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
-    ].join(' ');
     const script = [
       '$ErrorActionPreference = "Stop"',
       '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      `Add-Type -Namespace Pilot -Name WinFocus -MemberDefinition ${psQuote(memberDefinition)}`,
       `$want = ${psQuote(dir)}`,
       "$wantNorm = $want.TrimEnd('\\')",
       '$shell = New-Object -ComObject Shell.Application',
@@ -147,10 +154,12 @@ async function openLocalFolder(dir) {
       '  }',
       '}',
       'if ($target) {',
-      '  $h = [IntPtr]$target.HWND',
-      '  [Pilot.WinFocus]::ShowWindowAsync($h, 9) | Out-Null',
-      '  [Pilot.WinFocus]::BringWindowToTop($h) | Out-Null',
-      '  [Pilot.WinFocus]::SetForegroundWindow($h) | Out-Null',
+      '  try {',
+      '    $ws = New-Object -ComObject WScript.Shell',
+      '    $title = [string]$target.LocationName',
+      '    if (-not $title) { $title = Split-Path $want -Leaf }',
+      '    [void]$ws.AppActivate($title)',
+      '  } catch { }',
       '  [Console]::Out.Write("OK")',
       '} else {',
       '  [Console]::Out.Write("NOT_FOUND")',
@@ -164,12 +173,10 @@ async function openLocalFolder(dir) {
       if (!String(stdout || '').includes('OK')) throw new Error('文件资源管理器窗口没有出现');
       return;
     } catch (error) {
-      // 最后兜底：直接打开目录；打不开由调用方检查错误或用户反馈。
-      const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
-      const child = spawn(explorer, [dir], { detached: true, stdio: 'ignore', windowsHide: false });
-      child.on('error', () => {});
-      child.unref();
-      return;
+      console.error('[open-folder] PowerShell foreground helper failed:', error?.message || error);
+      // 在受限环境（部分沙箱/安全策略）下系统不允许从本进程枚举或激活资源管理器。
+      // 不假装成功：返回明确错误，界面会引导用户使用应用内文件列表或“复制路径”。
+      throw new Error('资源管理器无法在当前环境中打开；请使用应用内文件列表或“复制路径”');
     }
   }
   const command = process.platform === 'darwin' ? 'open' : 'xdg-open';
@@ -195,12 +202,23 @@ export async function createPilotServer(options = {}) {
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
   const allowPrivate = options.allowPrivate === true;
   const minDelayMs = options.minDelayMs ?? 350;
-  const dataDir = path.resolve(options.dataDir || process.env.PILOT_DATA_DIR || defaultDataDir());
   const explicitDataDir = Boolean(options.dataDir || process.env.PILOT_DATA_DIR);
+  const appRoot = path.resolve(__dirname, '..');
+  let dataDir = '';
+  if (explicitDataDir) {
+    dataDir = path.resolve(options.dataDir || process.env.PILOT_DATA_DIR);
+  } else {
+    // 常规环境优先用 %LOCALAPPDATA%\BookSourcePilot；若打包后的程序在受限环境（例如某些
+    // 沙箱/安全策略）下无法写入该位置，则退回到解压目录内的 data/，保证历史与归档仍可用。
+    for (const candidate of [defaultDataDir(), path.join(appRoot, 'data')]) {
+      if (await canUseDirectory(candidate)) { dataDir = path.resolve(candidate); break; }
+    }
+    if (!dataDir) dataDir = path.join(appRoot, 'data');
+  }
   const defaultSourceDir = path.resolve(
     options.defaultSourceDir
       || process.env.PILOT_SOURCE_DIR
-      || (explicitDataDir ? path.join(dataDir, '书源') : defaultSourcesDir()),
+      || path.join(dataDir, '书源'),
   );
   const historyStore = new HistoryStore({
     dataDir,
@@ -224,6 +242,28 @@ export async function createPilotServer(options = {}) {
       if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
         if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
         if (url.pathname === '/api/history') return json(res, 200, await historyStore.getState());
+        if (url.pathname === '/api/settings/source-dir/files') {
+          try {
+            const dir = await historyStore.getSourceDir();
+            const entries = [];
+            try {
+              const dirents = await fs.readdir(dir, { withFileTypes: true });
+              for (const ent of dirents) {
+                if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.json')) continue;
+                try {
+                  const st = await fs.stat(path.join(dir, ent.name));
+                  entries.push({ name: ent.name, size: st.size, modifiedAt: st.mtime.toISOString() });
+                } catch { /* 文件在列表过程中被删除/改名，跳过 */ }
+              }
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+            entries.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+            return json(res, 200, { sourceDir: dir, files: entries.slice(0, 200) });
+          } catch (error) {
+            return json(res, 400, { error: `无法读取书源文件夹：${error.message}` });
+          }
+        }
         const match = /^\/api\/jobs\/([a-f0-9-]+)$/.exec(url.pathname);
         if (match) {
           const job = jobs.get(match[1]);

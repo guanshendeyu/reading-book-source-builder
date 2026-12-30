@@ -5,6 +5,7 @@ build/
 artifacts/
 coverage/
 .pilot-data/
+data/
 
 # local/private data: reports, generated sources, real-site logs and screenshots
 private/

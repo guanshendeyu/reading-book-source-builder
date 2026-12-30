@@ -34,6 +34,14 @@ function legacyDocumentsSourcesDir(env = process.env) {
   return path.join(env.USERPROFILE || os.homedir(), 'Documents', '书源小助手', '书源');
 }
 
+function legacyLocalAppDataSourcesDir(env = process.env) {
+  if (process.platform === 'win32') {
+    return path.join(env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'BookSourcePilot', '书源');
+  }
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'BookSourcePilot', '书源');
+  return path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'BookSourcePilot', '书源');
+}
+
 export function safeFileName(name) {
   return String(name || '书源')
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
@@ -109,9 +117,11 @@ export class HistoryStore {
         state.settings.sourceDir = path.resolve(parsed.settings.sourceDir);
         // 旧版本的默认位置在 Documents 下。有些 Windows 安全策略会阻止本工具写入该位置；
         // 若用户没有改过（保存的仍是旧默认路径），自动迁移到新的默认位置；其它自定义路径保持不动。
-        const legacy = path.resolve(legacyDocumentsSourcesDir());
+        // 两个旧默认位置：1.0.2 的 Documents 路径与 1.0.4 的 LOCALAPPDATA 路径。
+        const legacyDirs = [legacyDocumentsSourcesDir(), legacyLocalAppDataSourcesDir()].map((p) => path.resolve(p));
         const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-        if (samePath(state.settings.sourceDir, legacy) && !samePath(legacy, this.defaultSourceDir)) {
+        const isOldDefault = legacyDirs.some((legacy) => samePath(state.settings.sourceDir, legacy));
+        if (isOldDefault && !samePath(state.settings.sourceDir, this.defaultSourceDir)) {
           state.settings.sourceDir = this.defaultSourceDir;
           migrated = true;
         }
