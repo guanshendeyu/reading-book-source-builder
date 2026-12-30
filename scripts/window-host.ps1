@@ -44,14 +44,30 @@ try {
   $tcp.Stop()
   $serverOut = Join-Path $logDir 'server.out.log'
   $serverErr = Join-Path $logDir 'server.err.log'
+  $apiToken = ([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))
+  $bootNonce = [guid]::NewGuid().ToString('N')
+  $priorApiToken = $env:PILOT_API_TOKEN
+  $priorBootNonce = $env:PILOT_BOOT_NONCE
+  $env:PILOT_API_TOKEN = $apiToken
+  $env:PILOT_BOOT_NONCE = $bootNonce
   $nodeArgs = @(('"{0}"' -f $serverEntry), '--port', "$port")
-  $nodeProc = Start-Process -FilePath $nodeExe -ArgumentList $nodeArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
+  try {
+    $nodeProc = Start-Process -FilePath $nodeExe -ArgumentList $nodeArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
+  } finally {
+    if ($null -eq $priorApiToken) { Remove-Item Env:PILOT_API_TOKEN -ErrorAction SilentlyContinue }
+    else { $env:PILOT_API_TOKEN = $priorApiToken }
+    if ($null -eq $priorBootNonce) { Remove-Item Env:PILOT_BOOT_NONCE -ErrorAction SilentlyContinue }
+    else { $env:PILOT_BOOT_NONCE = $priorBootNonce }
+  }
 
   $ready = $false
   for ($i = 0; $i -lt 70; $i++) {
     try {
       $resp = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}/api/health" -f $port) -UseBasicParsing -TimeoutSec 1
-      if ($resp.StatusCode -eq 200) { $ready = $true; break }
+      if ($resp.StatusCode -eq 200) {
+        try { $health = $resp.Content | ConvertFrom-Json } catch { $health = $null }
+        if ($health -and $health.ok -eq $true -and $health.nonce -eq $bootNonce) { $ready = $true; break }
+      }
     } catch { }
     if ($nodeProc.HasExited) { break }
     Start-Sleep -Milliseconds 150
@@ -73,7 +89,7 @@ try {
   if (-not $profileDir) { throw '无法创建本次运行所需的临时浏览器配置目录。' }
 
   $edgeArgs = @(
-    ("--app=http://127.0.0.1:{0}" -f $port),
+    ("--app=http://127.0.0.1:{0}/?token={1}" -f $port, $apiToken),
     ('--user-data-dir="{0}"' -f $profileDir),
     '--no-first-run',
     '--no-default-browser-check',
@@ -85,7 +101,7 @@ try {
     '--window-size=1320,940',
     '--disable-background-mode'
   )
-  if ($env:PILOT_LAUNCH_CDP_PORT) {
+  if ($env:PILOT_LAUNCH_TEST_MODE -eq '1' -and $env:PILOT_LAUNCH_CDP_PORT) {
     $edgeArgs += @(("--remote-debugging-port={0}" -f [int]$env:PILOT_LAUNCH_CDP_PORT), '--remote-allow-origins=*')
   }
   Write-PilotLog ("launch {0} http://127.0.0.1:{1} profile={2}" -f $edge, $port, $profileDir)

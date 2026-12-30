@@ -98,6 +98,21 @@ export class HistoryStore {
     await fs.rename(tmp, this.file);
   }
 
+  /** 清空历史时一并清理本工具自己产生、可能仍含旧记录的历史备份和临时文件。 */
+  async _removeOwnHistoryArtifacts() {
+    const base = path.basename(this.file);
+    const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const ownArtifact = new RegExp(`^${escaped}\\.(?:corrupt-\\d+\\.bak|\\d+\\.[0-9a-f]+\\.tmp)$`);
+    let names = [];
+    try { names = await fs.readdir(this.dataDir); } catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+    let removed = 0;
+    for (const name of names) {
+      if (!ownArtifact.test(name)) continue;
+      try { await fs.unlink(path.join(this.dataDir, name)); removed += 1; } catch (error) { if (error.code !== 'ENOENT') console.error('[history] backup cleanup:', error?.message || error); }
+    }
+    return removed;
+  }
+
   _enqueue(fn) {
     const run = this.queue.then(async () => {
       await this.ensureLoaded();
@@ -206,7 +221,8 @@ export class HistoryStore {
       if (includeWebsites) { removed.websites = this.state.websites.length; this.state.websites = []; }
       if (includeSources) { removed.sources = this.state.sources.length; this.state.sources = []; }
       await this._save();
-      return { removed };
+      const purgedArtifacts = await this._removeOwnHistoryArtifacts();
+      return { removed, purgedArtifacts };
     });
   }
 }

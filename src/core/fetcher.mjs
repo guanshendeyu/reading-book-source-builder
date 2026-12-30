@@ -8,6 +8,21 @@ import { sleep } from './util.mjs';
 export const PILOT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 LegadoSourcePilot/1.0.3';
 export const ROBOTS_AGENT = 'LegadoSourcePilot';
 
+// 进程级、按 origin 的限速队列：同一 origin 的所有 Fetcher/任务共享请求节奏。
+// 关键是“预约槽位”在等待前就串成 promise 链，不能让多个并发调用同时读到旧时间后一起醒来。
+const originRateQueues = new Map();
+const originLastRequestAt = new Map();
+async function reserveOriginSlot(origin, minDelayMs) {
+  const previous = originRateQueues.get(origin) || Promise.resolve();
+  const current = previous.then(async () => {
+    const wait = Math.max(0, (originLastRequestAt.get(origin) || 0) + minDelayMs - Date.now());
+    if (wait > 0) await sleep(wait);
+    originLastRequestAt.set(origin, Date.now());
+  });
+  originRateQueues.set(origin, current.catch(() => {}));
+  await current;
+}
+
 export class PilotError extends Error {
   constructor(code, message, detail = '') {
     super(message);
@@ -214,7 +229,6 @@ export class Fetcher {
     // 与本包安装的 undici Agent 不匹配（固定 DNS 地址必须由同一调度器执行）。
     this.fetchImpl = options.fetchImpl || undiciFetch;
     this.requestCount = 0;
-    this.lastRequestAt = new Map();
     this.robotsCache = new Map();
     this.activity = [];
   }
@@ -264,20 +278,22 @@ export class Fetcher {
     if (this.requestCount > this.maxRequests) {
       throw new PilotError('REQUEST_BUDGET', `为避免给站点造成负担，本次分析最多请求 ${this.maxRequests} 次，已停止`);
     }
-    const wait = Math.max(0, (this.lastRequestAt.get(origin) || 0) + this.minDelayMs - Date.now());
-    if (wait > 0) await sleep(wait);
-    this.lastRequestAt.set(origin, Date.now());
+    await reserveOriginSlot(origin, this.minDelayMs);
   }
 
   async _rawFetch(startUrl, options = {}) {
-    const method = String(options.method || 'GET').toUpperCase();
+    let method = String(options.method || 'GET').toUpperCase();
     if (!['GET', 'POST'].includes(method)) throw new PilotError('METHOD_NOT_ALLOWED', '本工具只支持 GET 或 POST 表单搜索');
     let current = startUrl;
     let body = options.body;
     let headers = { ...(options.headers || {}) };
+    const checkRobots = options.checkRobots === true;
     for (let hop = 0; hop <= this.maxRedirects; hop += 1) {
       const pinnedAddresses = await this.assertAllowedUrl(current);
       const origin = new URL(current).origin;
+      // robots 许可按每一跳重新检查：初始允许页 30x 到禁止路径/其它站点时也不能绕过。
+      // robots.txt 自身的请求使用 checkRobots=false，避免递归。
+      if (checkRobots) await this._assertRobotsAllowed(current);
       await this._beforeRequest(origin);
       // 每次请求（包括每一次重定向）都使用只包含本次已校验地址的连接，禁止重新 DNS 解析。
       // 这样既保留 A/AAAA 多地址回退，也封死“校验时公网、连接时内网”的 DNS rebinding。
@@ -306,14 +322,18 @@ export class Fetcher {
           if (!location) throw new PilotError('REDIRECT', '网站返回了重定向，但没有给出目标地址');
           if (hop === this.maxRedirects) throw new PilotError('REDIRECT_LOOP', '重定向次数过多，已停止访问');
           await response.body?.cancel().catch(() => {});
-          current = new URL(location, current).href;
+          const redirectTo = new URL(location, current).href;
+          this.activity.push({ url: current, method, status: response.status, bytes: 0, redirectTo });
+          if (new URL(current).protocol === 'https:' && new URL(redirectTo).protocol === 'http:') {
+            throw new PilotError('INSECURE_REDIRECT', '网站要求从 HTTPS 降级到 HTTP，出于安全原因已停止访问');
+          }
+          current = redirectTo;
           if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
-            // 常见表单重定向语义；不自动跨到不属于本站的落脚页之外，下一轮仍会校验域名和 URL 安全。
-            if (response.status === 303 || response.status === 302) {
-              method = 'GET';
-              body = undefined;
-              headers = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'content-type'));
-            }
+            // 301/302/303 的 POST 重定向按浏览器/规范语义改为 GET，并丢弃表单正文与实体头，
+            // 不能把搜索词或页面隐藏字段转发到重定向目标；下一轮仍会做公网/robots 校验。
+            method = 'GET';
+            body = undefined;
+            headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !['content-type', 'content-length'].includes(k.toLowerCase())));
           }
           continue;
         }
@@ -383,10 +403,8 @@ export class Fetcher {
 
   async getPage(rawUrl, options = {}) {
     const url = new URL(rawUrl).href;
-    // 先做地址安全校验（公网/协议/本机与内网拦截），再决定是否读取 robots.txt，避免向被拦截地址发请求。
-    await this.assertAllowedUrl(url);
-    if (!options.skipRobots) await this._assertRobotsAllowed(url);
-    const res = await this._rawFetch(url, { method: 'GET' });
+    // 地址安全校验与 robots 按每一跳在 _rawFetch 内完成（先公网校验，再决定是否读取 robots）。
+    const res = await this._rawFetch(url, { method: 'GET', checkRobots: !options.skipRobots });
     if (res.status < 200 || res.status >= 300) {
       throw new PilotError('HTTP_ERROR', `目标页面返回 HTTP ${res.status}，无法分析`, `HTTP ${res.status}`);
     }
@@ -399,8 +417,6 @@ export class Fetcher {
   }
 
   async submitForm(url, { method = 'GET', body, charset } = {}) {
-    await this.assertAllowedUrl(url);
-    await this._assertRobotsAllowed(url);
     let textBody = body;
     let headers = {};
     if (String(method).toUpperCase() === 'POST') {
@@ -413,7 +429,7 @@ export class Fetcher {
     } else {
       textBody = undefined;
     }
-    const res = await this._rawFetch(url, { method, body: textBody, headers });
+    const res = await this._rawFetch(url, { method, body: textBody, headers, checkRobots: true });
     if (res.status < 200 || res.status >= 300) throw new PilotError('HTTP_ERROR', `搜索请求返回 HTTP ${res.status}`, `HTTP ${res.status}`);
     const decoded = decodeBody(res.buffer, res.contentType);
     return { url: res.finalUrl, status: res.status, html: decoded.text, charset: decoded.charset };

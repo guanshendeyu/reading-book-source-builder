@@ -51,6 +51,30 @@ function requireSameOriginJson(req, res, origin) {
   return true;
 }
 
+const SESSION_COOKIE = 'pilot_session';
+
+function tokenMatches(candidate, expected) {
+  const a = Buffer.from(String(candidate || ''), 'utf8');
+  const b = Buffer.from(String(expected || ''), 'utf8');
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function requestHasValidToken(req, expected) {
+  const auth = String(req.headers.authorization || '');
+  if (/^Bearer\s+/i.test(auth) && tokenMatches(auth.replace(/^Bearer\s+/i, '').trim(), expected)) return true;
+  const custom = req.headers['x-pilot-token'];
+  if (typeof custom === 'string' && tokenMatches(custom, expected)) return true;
+  const cookie = String(req.headers.cookie || '');
+  for (const part of cookie.split(';')) {
+    const at = part.indexOf('=');
+    if (at < 0 || part.slice(0, at).trim() !== SESSION_COOKIE) continue;
+    try {
+      if (tokenMatches(decodeURIComponent(part.slice(at + 1).trim()), expected)) return true;
+    } catch { /* malformed cookie */ }
+  }
+  return false;
+}
+
 async function readJson(req, res, limit = 16 * 1024) {
   try {
     const raw = await readBody(req, limit);
@@ -92,6 +116,10 @@ export async function createPilotServer(options = {}) {
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
   const allowPrivate = options.allowPrivate === true;
   const minDelayMs = options.minDelayMs ?? 350;
+  // 每个服务实例一个高熵随机 capability token；前端通过同源 HttpOnly cookie 自动携带。
+  // 不是防同机已控制当前账户的恶意进程，而是阻止同机其他进程/用户直接读写本地历史和触发任务。
+  const apiToken = options.apiToken || crypto.randomBytes(32).toString('base64url');
+  const bootNonce = typeof options.bootNonce === 'string' && /^[A-Za-z0-9_-]{16,}$/.test(options.bootNonce) ? options.bootNonce : '';
   const explicitDataDir = Boolean(options.dataDir || process.env.PILOT_DATA_DIR);
   const appRoot = path.resolve(__dirname, '..');
   let dataDir = '';
@@ -123,8 +151,12 @@ export async function createPilotServer(options = {}) {
         return json(res, 403, { error: '只接受通过本机地址访问的请求' });
       }
       const url = new URL(req.url, origin);
+      // /api/health 保持无鉴权供启动器探活；其余 API（历史、任务轮询、分析、清空）必须带本实例 token。
+      if (url.pathname.startsWith('/api/') && url.pathname !== '/api/health' && !requestHasValidToken(req, apiToken)) {
+        return json(res, 401, { error: '未授权的本机请求；请从书源小助手窗口内使用' });
+      }
       if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
-        if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
+        if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', ...(bootNonce ? { nonce: bootNonce } : {}), allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
         if (url.pathname === '/api/history') return json(res, 200, await historyStore.getState());
         const match = /^\/api\/jobs\/([a-f0-9-]+)$/.exec(url.pathname);
         if (match) {
@@ -224,6 +256,9 @@ export async function createPilotServer(options = {}) {
         return json(res, 404, { error: 'Not Found' });
       }
       const ext = path.extname(target).toLowerCase();
+      if (target === path.join(publicDir, 'index.html') && tokenMatches(url.searchParams.get('token') || '', apiToken)) {
+        res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(apiToken)}; HttpOnly; SameSite=Strict; Path=/`);
+      }
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': data.length,
@@ -246,7 +281,7 @@ export async function createPilotServer(options = {}) {
   port = server.address().port;
   origin = `http://127.0.0.1:${port}`;
   return {
-    server, port, url: origin, allowPrivate, dataDir,
+    server, port, url: origin, startUrl: `${origin}/?token=${encodeURIComponent(apiToken)}`, allowPrivate, dataDir, apiToken,
     close: async () => {
       for (const job of jobs.values()) if (job.state === 'running') job.state = 'cancelled';
       await new Promise((resolve) => server.close(resolve));

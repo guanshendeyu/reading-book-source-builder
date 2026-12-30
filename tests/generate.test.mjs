@@ -335,7 +335,8 @@ test('POST 表单、隐藏字段、GBK 编码、懒加载封面与倒序目录�
   const p = await run('plum');
   assert.equal(p.report.analysis.toc.reversed, true);
   assert.match(p.source.ruleToc.chapterList, /^-@css:/);
-  assert.match(p.source.ruleSearch.coverUrl, /@data-original$/);
+  assert.equal(p.source.ruleSearch.coverUrl, undefined, '安全修复：不输出页面可控的搜索封面规则');
+  assert.equal(p.source.ruleBookInfo.coverUrl, undefined, '安全修复：不输出页面可控的详情封面规则');
   assert.equal(p.report.localValidation.books[0].verifiedChapters[0].title, '第一章 山门初雪', '倒序目录翻转后先抽到第一章');
   assert.equal(p.report.localValidation.books[0].verifiedChapters.some((x) => x.title === '第四章 夜行山路' && x.chars > 0), false);
 });

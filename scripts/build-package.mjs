@@ -12,14 +12,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { versionedDistPaths } from './package-version.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dist = path.join(root, 'dist');
 const original = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const version = original.version;
 // 版本化目录与 ZIP：旧版本可能仍在用户窗口中运行并锁定文件，不覆盖正在使用的实例。
-const target = path.join(dist, `书源小助手-${version}`);
-const zipFile = path.join(dist, `booksource-pilot-${version}-win32-x64.zip`);
+// versionedDistPaths 会强制严格 semver 并断言所有输出路径都在 dist 内（版本字符串可能导致路径遍历）。
+const { target, zipFile } = versionedDistPaths(root, version);
 
 if (process.platform !== 'win32' || !/node\.exe$/i.test(process.execPath)) throw new Error('打包需要在 Windows 上用 node.exe 运行');
 await fs.rm(target, { recursive: true, force: true });
@@ -101,7 +101,7 @@ const guide = [
   '',
   '窗口如何工作',
   '- 窗口由系统自带 Microsoft Edge 的「应用模式」显示，所以没有标签栏和地址栏；它仍然是一个只连接本机 127.0.0.1 的本地工具。',
-  '- 不需要联网登录账号；但分析目标网站本身需要网络可达。窗口不收集或上传你的网址、报告和书源 JSON。',
+  '- 不需要联网登录账号；但分析目标网站本身需要网络可达。窗口不会上传你的网址、报告和书源 JSON；它们只保存在本机历史中。',
   '- 关闭窗口后，本机服务和一次性临时浏览器配置会自动结束、清理。不要把自己的 Edge 正常资料目录当成本工具的配置；本工具使用独立的临时配置。',
   '',
   '使用边界（请务必先读）',
@@ -113,9 +113,10 @@ const guide = [
   '- 界面和规则文件里不包含任何 AI 服务，无账号、无遥测；分析只在本机进行。',
   '',
   '数据与卸载',
-  '- 免安装：直接删除整个文件夹即可；不写入系统服务、不注册开机启动。',
-  '- 生成的规则只在你点击下载的 JSON 文件里；本工具不提供云端书源库。',
-  '- 错误排查日志（如果启动失败）：%LOCALAPPDATA%\\BookSourcePilot\\launcher.log。',
+  '- 免安装：不写入系统服务、不注册开机启动。删除解压文件夹后，本机历史、日志和可能残留的临时浏览器配置仍在 %LOCALAPPDATA%\\BookSourcePilot\\（仅当前账户可读）；如需清除全部本机数据，请一并删除该目录。若该目录不可写，历史会回退到解压目录 data\\。',
+  '- 分析过的网址、关键词与生成的书源会记入本机 history.json（只保存在这台电脑，不上传）；工具不会自动保存独立的书源 JSON 副本。需要导出时，请手动点击结果页的“复制书源”或“下载 JSON”。',
+  '- 清空历史会移除本工具的历史记录，并清理本工具自身命名的历史备份/临时文件；不会删除其它文件。被清空的历史记录无法恢复。',
+  '- 错误排查日志：%LOCALAPPDATA%\\BookSourcePilot\\launcher.log、server.out.log、server.err.log（可能保留启动时间/端口与错误信息，不含目标页面内容）。',
   '',
   `版本：${original.version} · 导入菜单名称以你手机上的阅读 3.25 实际版本为准。`,
   '',

@@ -768,12 +768,12 @@ function openClearDialog(scope) {
   const includeWebsites = all || scope === 'websites';
   const includeSources = all || scope === 'sources';
   $('clear-title').textContent = all ? '清空全部记录？' : scope === 'websites' ? '清空网站历史？' : '清空书源历史？';
-  $('clear-desc').textContent = '这些记录只保存在本机，清空后无法恢复。';
+  $('clear-desc').textContent = '这些记录只保存在本机；清空会移除记录并清理本工具自身的历史备份/临时文件，清空后无法恢复。';
   const summary = [];
   if (includeWebsites) summary.push(['网站历史', `${wc} 条`]);
   if (includeSources) summary.push(['书源历史', `${sc} 条`]);
   $('clear-summary').replaceChildren(...summary.map(([label, value]) => el('li', {}, el('span', { text: label }), el('b', { text: value }))));
-  $('clear-note').textContent = '只清除书源历史记录，不会删除任何文件。';
+  $('clear-note').textContent = '只清除本工具的历史记录及其自身的历史备份/临时文件，不会删除其它文件。';
   $('clear-error').hidden = true;
   $('clear-error').textContent = '';
   const confirm = $('clear-confirm-btn');

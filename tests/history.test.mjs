@@ -7,6 +7,9 @@ import { startFixtureServer } from './fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
 import { HistoryStore } from '../src/history-store.mjs';
 
+const TEST_TOKEN = 'pilot-history-test-token-0123456789abcdef';
+const AUTH = { Authorization: `Bearer ${TEST_TOKEN}` };
+
 async function exists(file) {
   try { await access(file); return true; } catch { return false; }
 }
@@ -14,7 +17,7 @@ async function exists(file) {
 async function postJson(base, pathname, body, headers = {}) {
   return fetch(base + pathname, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
+    headers: { ...AUTH, 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -22,7 +25,7 @@ async function postJson(base, pathname, body, headers = {}) {
 async function waitJob(base, jobId, timeoutMs = 15000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const res = await fetch(`${base}/api/jobs/${jobId}`);
+    const res = await fetch(`${base}/api/jobs/${jobId}`, { headers: AUTH });
     const job = await res.json();
     if (job.state !== 'running') return job;
     await new Promise((r) => setTimeout(r, 30));
@@ -44,7 +47,7 @@ async function setupServer(root, extra = {}) {
   const dataDir = path.join(root, 'data');
   const server = await createPilotServer({
     allowPrivate: true, minDelayMs: 0, maxConcurrent: 2,
-    dataDir, ...extra,
+    dataDir, apiToken: TEST_TOKEN, ...extra,
   });
   return { server, dataDir };
 }
@@ -56,14 +59,14 @@ test('书源历史：生成后只记录到 history.json，不再自动保存独�
   try {
     instance = await setupServer(root);
     const { server, dataDir } = instance;
-    const initial = await (await fetch(server.url + '/api/history')).json();
+    const initial = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.deepEqual(initial.websites, []);
     assert.deepEqual(initial.sources, []);
     assert.equal(Object.hasOwn(initial, 'settings'), false, '书源文件夹设置应已移除');
     assert.equal(Object.hasOwn(initial, 'restrictedStorage'), false);
 
     const job = await generate(server.url, `${fixture.url}/qingfeng/`);
-    const history = await (await fetch(server.url + '/api/history')).json();
+    const history = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(history.websites.length, 1);
     assert.equal(history.websites[0].url, `${fixture.url}/qingfeng/`);
     assert.equal(history.websites[0].status, 'passed');
@@ -94,7 +97,7 @@ test('书源历史：生成后只记录到 history.json，不再自动保存独�
     // 关闭后以同一 dataDir 重启，历史仍可读取（Edge 临时 profile 被清理也不影响）。
     await server.close();
     instance = await setupServer(root);
-    const persisted = await (await fetch(instance.server.url + '/api/history')).json();
+    const persisted = await (await fetch(instance.server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(persisted.websites.length, 1);
     assert.equal(persisted.sources.length, 1);
     assert.deepEqual(persisted.sources[0].source, job.result.source);
@@ -149,7 +152,7 @@ test('旧版 history.json 兼容：忽略并清理 savedPath/settings 字段，�
   }
 });
 
-test('一键清空：只清记录，不删除任何文件；scope/同源/JSON 校验保留', async () => {
+test('一键清空：只清记录与本工具自身历史备份/临时文件，不删除其它文件；scope/同源/JSON 校验保留', async () => {
   const fixture = await startFixtureServer();
   const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-clear-test-'));
   let server;
@@ -158,14 +161,19 @@ test('一键清空：只清记录，不删除任何文件；scope/同源/JSON �
     server = instance.server;
     const sentinel = path.join(root, 'keep-me.json');
     await writeFile(sentinel, '{"keep":true}', 'utf8');
-
     await generate(server.url, `${fixture.url}/qingfeng/`);
-    const before = await (await fetch(server.url + '/api/history')).json();
+    const ownBackup = path.join(instance.dataDir, 'history.json.corrupt-123456.bak');
+    const ownTmp = path.join(instance.dataDir, 'history.json.123.abcdef.tmp');
+    const otherTmp = path.join(instance.dataDir, 'keep-me.tmp');
+    await writeFile(ownBackup, 'old private history backup', 'utf8');
+    await writeFile(ownTmp, 'old private history temp', 'utf8');
+    await writeFile(otherTmp, 'not ours', 'utf8');
+    const before = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(before.websites.length, 1);
     assert.equal(before.sources.length, 1);
 
     // 1) 清网站历史（即使旧客户端带 deleteFiles:true 也只清记录）。
-    let res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'websites', deleteFiles: true }) });
+    let res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'websites', deleteFiles: true }) });
     assert.equal(res.status, 200);
     let data = await res.json();
     assert.deepEqual(data.removed, { websites: 1, sources: 0 });
@@ -174,9 +182,13 @@ test('一键清空：只清记录，不删除任何文件；scope/同源/JSON �
     assert.equal(data.state.websites.length, 0);
     assert.equal(data.state.sources.length, 1);
     assert.equal(await exists(sentinel), true);
+    assert.equal(await exists(ownBackup), false, '清空时应清理本工具自己的历史备份');
+    assert.equal(await exists(ownTmp), false, '清空时应清理本工具自己的历史临时文件');
+    assert.equal(await exists(otherTmp), true, '其它文件不应被清理');
+    assert.equal(data.purgedArtifacts, 2);
 
     // 2) 清书源历史，只清记录。
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'sources', deleteFiles: true }) });
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'sources', deleteFiles: true }) });
     data = await res.json();
     assert.equal(res.status, 200);
     assert.equal(data.state.sources.length, 0);
@@ -186,9 +198,9 @@ test('一键清空：只清记录，不删除任何文件；scope/同源/JSON �
 
     // 3) 再生成一次后清空全部，仍只清记录；历史文件本身与其它文件保留。
     await generate(server.url, `${fixture.url}/hanshan/`);
-    const again = await (await fetch(server.url + '/api/history')).json();
+    const again = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(again.sources.length, 1);
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'all', deleteFiles: true }) });
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'all', deleteFiles: true }) });
     data = await res.json();
     assert.equal(res.status, 200);
     assert.equal(data.removed.sources, 1);
@@ -199,11 +211,11 @@ test('一键清空：只清记录，不删除任何文件；scope/同源/JSON �
     assert.equal(await exists(path.join(instance.dataDir, 'history.json')), true);
 
     // 4) 非法 scope / 跨源 / 非 JSON 拒绝。
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'everything' }) });
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'everything' }) });
     assert.equal(res.status, 400);
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: JSON.stringify({ scope: 'all' }) });
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: JSON.stringify({ scope: 'all' }) });
     assert.equal(res.status, 403);
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'text/plain' }, body: '{}' });
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { ...AUTH, 'Content-Type': 'text/plain' }, body: '{}' });
     assert.equal(res.status, 415);
   } finally {
     if (server) await server.close().catch(() => {});
@@ -225,7 +237,7 @@ test('失败的分析也会留下网站历史，但不会生成书源历史或�
     const job = await waitJob(server.url, (await res.json()).jobId);
     assert.equal(job.state, 'done');
     assert.equal(job.result.report.status, 'failed');
-    const history = await (await fetch(server.url + '/api/history')).json();
+    const history = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(history.websites.length, 1);
     assert.equal(history.websites[0].status, 'failed');
     assert.ok(history.websites[0].error, '失败记录应带有错误代码');
@@ -246,7 +258,7 @@ test('书源文件/文件夹接口已移除：历史不返回 settings，旧设�
   try {
     const instance = await setupServer(root);
     server = instance.server;
-    const history = await (await fetch(server.url + '/api/history')).json();
+    const history = await (await fetch(server.url + '/api/history', { headers: AUTH })).json();
     assert.equal(Object.hasOwn(history, 'settings'), false);
     assert.equal(Object.hasOwn(history, 'restrictedStorage'), false);
     for (const [method, pathname, body] of [
@@ -258,7 +270,7 @@ test('书源文件/文件夹接口已移除：历史不返回 settings，旧设�
     ]) {
       const res = await fetch(server.url + pathname, {
         method,
-        headers: body ? { 'Content-Type': 'application/json', Origin: server.url } : undefined,
+        headers: { ...AUTH, ...(body ? { 'Content-Type': 'application/json', Origin: server.url } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
       assert.ok([404, 405].includes(res.status), `${method} ${pathname} should be removed, got ${res.status}`);

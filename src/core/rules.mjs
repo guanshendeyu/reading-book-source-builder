@@ -13,8 +13,33 @@ import { normalizeSpace, resolveUrl } from './util.mjs';
  * 这是“本地兼容子集”，不能代替在 3.25 APP 内实测。
  */
 
+export const MAX_HTML_DEPTH = 128;
+export const MAX_HTML_NODES = 20000;
+
+/**
+ * 加载页面 HTML 并限制 DOM 复杂度。
+ * 正文发现会按候选容器递归遍历子树；若不限制嵌套深度/元素数，一个很小的深层嵌套页面
+ * 就能让单线程 Node 服务长时间同步阻塞（CPU DoS）。这里在解析后立刻用迭代遍历检查，
+ * 超限时快速失败，避免进入后续 O(depth^2) 级别的候选分析。
+ */
 export function loadHtml(html) {
-  return cheerio.load(String(html ?? ''), { decodeEntities: true });
+  const $ = cheerio.load(String(html ?? ''), { decodeEntities: true });
+  const root = $.root()[0];
+  const stack = [[root, 0]];
+  let nodes = 0;
+  while (stack.length) {
+    const [node, depth] = stack.pop();
+    if (!node) continue;
+    let childDepth = depth;
+    if (node.type === 'tag') {
+      nodes += 1;
+      if (nodes > MAX_HTML_NODES) throw new Error(`页面 HTML 元素超过 ${MAX_HTML_NODES} 个上限，已停止分析`);
+      if (depth > MAX_HTML_DEPTH) throw new Error(`页面 HTML 嵌套超过 ${MAX_HTML_DEPTH} 层上限，已停止分析`);
+      childDepth = depth + 1;
+    }
+    for (const child of node.children || []) stack.push([child, childDepth]);
+  }
+  return $;
 }
 
 export function fieldRule(selector, attr) {

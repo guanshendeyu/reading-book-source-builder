@@ -182,20 +182,20 @@ function findTocLink($, detailUrl) {
 export function analyzeBookInfo($, detailUrl, { siteName = '' } = {}) {
   const name = findDetailName($, siteName);
   const author = findAuthor($);
-  const cover = findCover($, detailUrl);
   const intro = findIntro($);
   const kind = findKind($);
   const tocLink = findTocLink($, detailUrl);
   const rules = {};
   if (name) rules.name = name.rule;
   if (author) rules.author = author.rule;
-  if (cover) rules.coverUrl = cover.rule;
   if (intro) rules.intro = intro.rule;
   if (kind) rules.kind = kind.rule;
   if (tocLink) rules.tocUrl = tocLink.rule;
   return {
     ruleBookInfo: rules,
-    values: { name: name?.value || '', author: author?.value || '', coverUrl: cover?.value || '', intro: intro?.value || '', kind: kind?.value || '', tocUrl: tocLink?.value || '' },
+    // 封面 URL 是页面可控且由阅读 App 在运行期请求的展示字段：为避免 App 侧被恶意页面
+    // 引向本机/内网，生成器不输出 coverUrl 规则（封面是可选展示字段，不影响核心链路）。
+    values: { name: name?.value || '', author: author?.value || '', coverUrl: '', intro: intro?.value || '', kind: kind?.value || '', tocUrl: tocLink?.value || '' },
     tocLinkText: tocLink?.text || '',
   };
 }

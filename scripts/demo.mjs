@@ -26,13 +26,13 @@ const app = await createPilotServer({
   dataDir: demoDataDir,
   demoSites: demos.map((d) => ({ label: d.label, url: fixture.url + d.href, description: d.description })),
 });
-console.log(`书源小助手演示模式：${app.url}`);
+console.log(`书源小助手演示模式：${app.startUrl}`);
 console.log(`自建测试站（仅供演示）：${fixture.url}`);
 console.log('演示模式允许访问本机测试站；关闭窗口或按 Ctrl+C 结束。');
 
 if (process.argv.includes('--open')) {
   const command = process.platform === 'win32' ? 'cmd.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const args = process.platform === 'win32' ? ['/c', 'start', '', app.url] : [app.url];
+  const args = process.platform === 'win32' ? ['/c', 'start', '', app.startUrl] : [app.startUrl];
   const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 }

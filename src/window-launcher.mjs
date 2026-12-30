@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createPilotServer } from './server.mjs';
 
-const allowPrivate = process.env.PILOT_LAUNCH_ALLOW_LOCAL === '1';
+const testMode = process.env.PILOT_LAUNCH_TEST_MODE === '1';
+const allowPrivate = testMode && process.env.PILOT_LAUNCH_ALLOW_LOCAL === '1';
 const logDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'BookSourcePilot');
 const logFile = path.join(logDir, 'launcher.log');
 function log(message) {
@@ -36,8 +37,10 @@ function findEdge() {
 
 function showErrorBox(message) {
   try {
+    // 通过 base64 传递消息，避免安装路径等文本进入 PowerShell 的字符串/子表达式解析。
+    const encoded = Buffer.from(String(message), 'utf8').toString('base64');
     const ps = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
-      `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(${JSON.stringify(message)}, '书源小助手')`], { stdio: 'ignore', windowsHide: true });
+      `Add-Type -AssemblyName PresentationFramework; $m=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')); [System.Windows.MessageBox]::Show($m, '书源小助手')`], { stdio: 'ignore', windowsHide: true });
     ps.unref();
   } catch { /* 只能写日志 */ }
 }
@@ -91,7 +94,7 @@ try {
     }
     if (!profileDir) throw profileError || new Error('无法创建临时浏览器配置目录');
     const args = [
-      `--app=${server.url}`,
+      `--app=${server.startUrl}`,
       `--user-data-dir=${profileDir}`,
       '--no-first-run',
       '--no-default-browser-check',
@@ -103,7 +106,7 @@ try {
       '--window-size=1320,940',
       '--disable-background-mode',
     ];
-    if (process.env.PILOT_LAUNCH_CDP_PORT) {
+    if (testMode && process.env.PILOT_LAUNCH_CDP_PORT) {
       args.push(`--remote-debugging-port=${Number(process.env.PILOT_LAUNCH_CDP_PORT) || 0}`, '--remote-allow-origins=*');
     }
     const edgeDebug = process.env.PILOT_LAUNCH_EDGE_DEBUG === '1';

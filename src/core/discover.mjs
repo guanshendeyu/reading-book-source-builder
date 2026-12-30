@@ -565,8 +565,8 @@ function materializeGroup($, g, mode) {
     // 额外字段必须贴合 class/属性语义，并能在前几个条目稳定命中；不把猜测字段当作必选项。
     const auth = optionalTextFields($, valid, anchorMap);
     Object.assign(ruleSearch, auth);
-    const cover = optionalCoverField($, valid);
-    if (cover) ruleSearch.coverUrl = cover;
+    // 不输出 coverUrl：封面 URL 完全由目标页面控制，会在阅读 App 侧被请求，
+    // 可能被恶意页面指向本机/内网；封面是可缺省展示字段，省略不影响搜索/目录/正文链路。
     out.ruleSearch = ruleSearch;
   }
   return out;
