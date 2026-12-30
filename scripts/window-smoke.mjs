@@ -23,7 +23,14 @@ const freePort = () => new Promise((resolve, reject) => {
 const packageVersion = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
 const packageDir = path.join(root, 'dist', `书源小助手-正式版${packageVersion}`);
 const cdpPort = await freePort();
-const env = { ...process.env, PILOT_LAUNCH_ALLOW_LOCAL: '1', PILOT_LAUNCH_CDP_PORT: String(cdpPort), PILOT_LAUNCH_QUIET: '1' };
+const smokeDataDir = path.join(outDir, 'smoke-data');
+await fs.rm(smokeDataDir, { recursive: true, force: true });
+const env = {
+  ...process.env,
+  PILOT_LAUNCH_ALLOW_LOCAL: '1', PILOT_LAUNCH_CDP_PORT: String(cdpPort), PILOT_LAUNCH_QUIET: '1',
+  PILOT_DATA_DIR: smokeDataDir,
+};
+delete env.PILOT_SOURCE_DIR;
 delete env.ELECTRON_RUN_AS_NODE;
 const packaged = process.argv.includes('--packaged');
 const vbsMode = process.argv.includes('--vbs');

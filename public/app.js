@@ -18,6 +18,20 @@ const PENDING_MESSAGES = {
   validate: '重新联网，独立再跑一遍',
 };
 
+const VIEWS = {
+  make: { title: '制作', heading: '制作书源' },
+  history: { title: '历史', heading: '历史' },
+  settings: { title: '设置', heading: '设置' },
+};
+
+const ICONS = {
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3c3.2 2.5 4.8 5.5 4.8 9s-1.6 6.5-4.8 9c-3.2-2.5-4.8-5.5-4.8-9S8.8 5.5 12 3Z"/>',
+  book: '<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+  x: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+};
+
 const state = {
   busy: false,
   health: null,
@@ -25,6 +39,11 @@ const state = {
   currentJobId: null,
   lastProgress: [],
   lastReport: null,
+  lastResult: null,
+  lastFinishedJobId: null,
+  view: 'make',
+  history: null,
+  pendingClearScope: 'all',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -51,8 +70,17 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+function svgIcon(name, cls = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (cls) svg.setAttribute('class', cls);
+  svg.innerHTML = ICONS[name] || '';
+  return svg;
+}
+
 let toastTimer = null;
-function toast(message) {
+function toast(message, duration = 2300) {
   let box = document.getElementById('toast');
   if (!box) {
     box = el('div', { id: 'toast', role: 'status', 'aria-live': 'polite' });
@@ -61,18 +89,26 @@ function toast(message) {
   box.textContent = message;
   box.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.remove('show'), 2300);
+  toastTimer = setTimeout(() => box.classList.remove('show'), duration);
 }
 
 function formatNumber(n) {
   return new Intl.NumberFormat('zh-CN').format(Number(n) || 0);
 }
 
-function statusLabel(status) {
-  return { passed: '本地全链路通过', partial: '仅部分通过', failed: '未通过本地验证' }[status] || '等待验证';
+function friendlyTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(date);
+  } catch {
+    return date.toLocaleString('zh-CN', { hour12: false });
+  }
 }
 
-function safeFileName(name) {
+function sanitizeFileName(name) {
   return String(name || '书源').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60) || '书源';
 }
 
@@ -82,17 +118,79 @@ function makeError(message) {
   return error;
 }
 
+function historyData() {
+  return state.history || { websites: [], sources: [], settings: { sourceDir: '', defaultSourceDir: '' } };
+}
+
+function statusMeta(status) {
+  return {
+    passed: { label: '已通过', cls: 'passed' },
+    partial: { label: '部分通过', cls: 'partial' },
+    failed: { label: '未通过', cls: 'failed' },
+    running: { label: '制作中', cls: 'running' },
+  }[status] || { label: '等待验证', cls: 'pending' };
+}
+
+function hostOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./i, ''); } catch { return String(url || ''); }
+}
+
+function isView(view) {
+  return Object.prototype.hasOwnProperty.call(VIEWS, view);
+}
+
+/* ---------- Navigation ---------- */
+
+function setView(view, { updateHash = true, refresh = true } = {}) {
+  if (!isView(view)) view = 'make';
+  state.view = view;
+  for (const panel of document.querySelectorAll('[data-view-panel]')) {
+    panel.hidden = panel.dataset.viewPanel !== view;
+  }
+  for (const button of document.querySelectorAll('[data-nav-view]')) {
+    if (button.dataset.navView === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  $('toolbar-title').textContent = VIEWS[view].title;
+  document.title = `${VIEWS[view].heading} · 书源小助手`;
+  if (updateHash && location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
+  window.scrollTo(0, 0);
+  if (refresh && (view === 'history' || view === 'settings')) loadHistory();
+}
+
+/* ---------- Busy & errors ---------- */
+
+function updateClearUrlState() {
+  const input = $('site-url');
+  const button = $('clear-url-btn');
+  if (input && button) button.disabled = state.busy || !input.value.trim();
+}
+
 function showFormError(message) {
   const box = $('form-error');
+  if (!box) return;
+  const field = $('url-field');
   if (!message) {
     box.hidden = true;
     box.textContent = '';
-    $('site-url').closest('.input-row').classList.remove('has-error');
+    field?.classList.remove('has-error');
     return;
   }
   box.textContent = message;
   box.hidden = false;
-  $('site-url').closest('.input-row').classList.add('has-error');
+  field?.classList.add('has-error');
+}
+
+function showSettingsError(message) {
+  const box = $('settings-error');
+  if (!box) return;
+  if (!message) {
+    box.hidden = true;
+    box.textContent = '';
+    return;
+  }
+  box.textContent = message;
+  box.hidden = false;
 }
 
 function setBusy(busy) {
@@ -117,6 +215,8 @@ function setBusy(busy) {
   for (const b of document.querySelectorAll('.demo-btn')) b.disabled = busy;
   $('site-url').readOnly = busy;
   $('keyword-override').readOnly = busy;
+  updateClearUrlState();
+  updateHistoryUi();
 }
 
 function setJobBadge(stateName, text) {
@@ -125,6 +225,8 @@ function setJobBadge(stateName, text) {
   const dot = el('i', { 'aria-hidden': 'true' });
   badge.replaceChildren(dot, document.createTextNode(text));
 }
+
+/* ---------- Progress ---------- */
 
 function renderProgressSkeleton() {
   const list = $('progress-list');
@@ -166,14 +268,13 @@ function updateProgress(progress, jobState) {
 
 function awaitingCard() {
   return el('div', { class: 'awaiting-card' },
-    el('div', { class: 'awaiting-art', 'aria-hidden': 'true' },
-      el('span', { class: 'page-sheet one' }), el('span', { class: 'page-sheet two' }),
-      el('span', { class: 'page-sheet three' }), el('span', { class: 'scan-line' }),
-    ),
+    el('div', { class: 'awaiting-icon', 'aria-hidden': 'true' }, svgIcon('book')),
     el('h3', { text: '正在替你看网站' }),
-    el('p', { text: '先别关掉窗口。左侧会一步一步告诉你，它找到了什么、正在验证什么。' }),
+    el('p', { text: '先别关掉窗口。上面会一步一步告诉你，它找到了什么、正在验证什么。' }),
   );
 }
+
+/* ---------- Analysis ---------- */
 
 async function startAnalysis(rawUrl) {
   if (state.busy) return;
@@ -187,13 +288,15 @@ async function startAnalysis(rawUrl) {
   clearTimeout(state.timer);
   state.lastProgress = [];
   state.lastReport = null;
+  state.lastResult = null;
+  state.lastFinishedJobId = null;
   setBusy(true);
   $('workspace').hidden = false;
   $('result-root').replaceChildren(awaitingCard());
   renderProgressSkeleton();
   updateProgress([], 'running');
   const target = $('workspace');
-  if (target.getBoundingClientRect().top > window.innerHeight * 0.72) {
+  if (target.getBoundingClientRect().top > window.innerHeight * 0.8) {
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   try {
@@ -205,6 +308,7 @@ async function startAnalysis(rawUrl) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw makeError(data.error || '暂时无法启动分析，请稍后再试');
     state.currentJobId = data.jobId;
+    loadHistory();
     schedulePoll(data.jobId, 160);
   } catch (error) {
     failUi(error);
@@ -227,9 +331,12 @@ async function pollJob(jobId) {
     if (job.state === 'done') {
       state.currentJobId = null;
       state.lastReport = job.result?.report || null;
+      state.lastResult = job.result || null;
+      state.lastFinishedJobId = jobId;
       updateProgress(state.lastProgress, 'done');
       setBusy(false);
       renderResult(job.result);
+      loadHistory().then(() => updateSaveStatus());
       return;
     }
     if (job.state === 'error' || job.state === 'cancelled') throw makeError(job.error || '分析任务未完成，请重试');
@@ -253,8 +360,8 @@ function failUi(error) {
         el('div', { class: 'result-hero' },
           el('div', { class: 'result-seal', 'aria-hidden': 'true', text: '×' }),
           el('div', {},
-            el('div', { class: 'result-kicker', text: 'SOMETHING WENT WRONG' }),
-            el('h2', { class: 'result-title', text: '分析任务中断了' }),
+            el('div', { class: 'result-kicker', text: '分析中断' }),
+            el('h2', { class: 'result-title', text: '这次没有完成分析' }),
             el('p', { class: 'result-summary', text: error?.userMessage || error?.message || '请稍后再试。' }),
           ),
         ),
@@ -262,6 +369,8 @@ function failUi(error) {
     }
   }
 }
+
+/* ---------- Result rendering ---------- */
 
 function statusIcon(status) {
   return status === 'pass' ? '✓' : status === 'partial' ? '!' : '×';
@@ -341,14 +450,14 @@ function failureHint(code, status) {
     return { title: '这个地址不像公开网站', text: '为避免访问本机或内网资源，正式模式只分析公网网址。' };
   }
   if (['NETWORK', 'DNS_FAILED', 'HTTP_ERROR', 'READ_ERROR', 'REDIRECT_LOOP', 'REDIRECT', 'NOT_HTML', 'RESPONSE_TOO_LARGE'].includes(code)) {
-    return { title: '网站没有正常返回可读的 HTML', text: '可能是地址打不开、网站临时故障、返回了非网页内容，或不支持当前网络环境。请换一个公开页面后再试。' };
+    return { title: '网站没有正常返回可读的 HTML', text: '可能是地址打不开、网站临时故障、返回的不是网页内容，或不支持当前网络环境。请换一个公开页面后再试。' };
   }
   if (code === 'REQUEST_BUDGET') {
     return { title: '为了不给站点添麻烦，本次分析已主动停止', text: '本工具设有请求次数上限。请检查网址是否是站点首页，而不是需要翻很多页的页面。' };
   }
   return {
     title: '这次没有达到本地全链路通过的标准',
-    text: '可以先查看左侧失败阶段和下方诊断信息。本工具宁可明确失败，也不会把没有验证好的规则标成可用。',
+    text: '可以先看下面的失败阶段和诊断信息。本工具宁可明确失败，也不会把没有验证好的规则标成可用。',
   };
 }
 
@@ -370,6 +479,7 @@ function analysisDiagnostic(report) {
 
 async function copySource(source, button, wasLabel) {
   const text = toLegadoImportText(source);
+  const restoreLabel = wasLabel || button.textContent;
   let ok = false;
   try {
     if (navigator.clipboard?.writeText) {
@@ -390,15 +500,15 @@ async function copySource(source, button, wasLabel) {
   if (ok) {
     button.textContent = '已复制 ✓';
     toast('书源 JSON 已复制到剪贴板');
-    setTimeout(() => { button.textContent = wasLabel; }, 2100);
+    setTimeout(() => { button.textContent = restoreLabel; }, 2100);
   } else {
-    toast('浏览器不允许自动复制，请展开下方 JSON 手动复制');
+    toast('浏览器不允许自动复制，请展开 JSON 手动复制');
   }
 }
 
 function downloadSource(source, report) {
   const draft = report.status !== 'passed';
-  const filename = `${safeFileName(report.siteName || '书源')}${draft ? '-草稿' : ''}.json`;
+  const filename = `${sanitizeFileName(report.siteName || '书源')}${draft ? '-草稿' : ''}.json`;
   const blob = new Blob([toLegadoImportText(source)], { type: 'application/json;charset=utf-8' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -420,9 +530,9 @@ function renderResult(result) {
   }
   const status = ['passed', 'partial', 'failed'].includes(report.status) ? report.status : 'failed';
   const visual = {
-    passed: { seal: '✓', kicker: 'LOCAL VALIDATION · PASSED', title: '本地全链路通过' },
-    partial: { seal: '!', kicker: 'LOCAL VALIDATION · PARTIAL', title: '仅部分通过，先别急着导入' },
-    failed: { seal: '×', kicker: 'LOCAL VALIDATION · NOT PASSED', title: '这次没有通过' },
+    passed: { mark: '✓', kicker: '验证通过', title: '本地全链路通过' },
+    partial: { mark: '!', kicker: '部分通过', title: '仅部分通过，先别急着导入' },
+    failed: { mark: '×', kicker: '未通过', title: '这次没有通过' },
   }[status];
   const validation = report.localValidation;
   const meta = [
@@ -467,6 +577,7 @@ function renderResult(result) {
         el('li', {}, el('b', { text: '3 · 亲手试一次' }), '开启书源，搜一本书，翻两章看看'),
       ),
       el('p', { class: 'import-foot', text: '导入菜单名称以你手机上的 3.25 版本为准。若导入后搜不到或正文异常，这份书源的本地验证结果不能替代你的真机确认。' }),
+      el('p', { id: 'result-save-status', class: 'save-status', hidden: true }),
     ));
   }
   if (source) {
@@ -483,15 +594,14 @@ function renderResult(result) {
     el('summary', {}, '验证说明与使用边界'),
     el('div', { class: 'fold-inner' }, boundaryChildren),
   ));
-  // 成功时也保留技术诊断：tocPaginationTraces / tocUrl 等字段对定位真机与本地差异很关键。
   body.push(el('details', { class: 'fold' },
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 正式版 ${report.version} · 验证器 ${report.validatorVersion || '1.0.2'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 正式版 ${report.version} · 验证器 ${report.validatorVersion || '1.1.0'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
-      el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.seal }),
+      el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
       el('div', {},
         el('div', { class: 'result-kicker', text: visual.kicker }),
         el('h2', { class: 'result-title', text: visual.title }),
@@ -502,7 +612,318 @@ function renderResult(result) {
     el('div', { class: 'result-body' }, body),
   );
   root.replaceChildren(card);
+  updateSaveStatus();
 }
+
+function updateSaveStatus() {
+  const node = $('result-save-status');
+  if (!node) return;
+  const source = (historyData().sources || []).find((x) => x.jobId === state.lastFinishedJobId);
+  if (!source) { node.hidden = true; return; }
+  node.hidden = false;
+  node.classList.toggle('is-error', !source.savedPath);
+  node.textContent = source.savedPath
+    ? `已保存到书源文件夹：${source.savedPath}`
+    : `未能保存到书源文件夹：${source.saveError || '未知原因'}。仍可复制或下载。`;
+}
+
+/* ---------- History ---------- */
+
+function updateHistoryUi() {
+  const h = historyData();
+  const wc = (h.websites || []).length;
+  const sc = (h.sources || []).length;
+  const total = wc + sc;
+  for (const node of document.querySelectorAll('[data-history-count]')) {
+    node.textContent = String(total);
+    node.hidden = total === 0;
+  }
+  const setDisabled = (id, value) => { const b = $(id); if (b) b.disabled = value; };
+  setDisabled('clear-websites-btn', wc === 0);
+  setDisabled('clear-sources-btn', sc === 0);
+  setDisabled('history-clear-all', total === 0);
+  setDisabled('settings-clear-websites', wc === 0);
+  setDisabled('settings-clear-sources', sc === 0);
+  setDisabled('settings-clear-all', total === 0);
+  setDisabled('toolbar-clear-btn', state.busy || total === 0);
+  const settings = h.settings || {};
+  setDisabled('source-dir-reset-btn', !settings.sourceDir || settings.sourceDir === settings.defaultSourceDir);
+}
+
+function renderRecentSites() {
+  const wrap = $('recent-sites-wrap');
+  const list = $('recent-sites');
+  if (!wrap || !list) return;
+  const websites = (historyData().websites || []).slice(0, 3);
+  if (!websites.length) { wrap.hidden = true; list.replaceChildren(); return; }
+  list.replaceChildren(...websites.map((site) => {
+    const label = site.siteName || hostOf(site.url) || site.url;
+    return el('button', {
+      class: 'recent-chip', type: 'button', title: site.url, 'aria-label': `填入网址：${site.url}`,
+      onclick: () => useSite(site.url),
+    }, svgIcon('globe'), el('span', { text: label }));
+  }));
+  wrap.hidden = false;
+}
+
+function emptyState(icon, title, text) {
+  return el('div', { class: 'empty-state' },
+    el('span', { class: 'empty-icon', 'aria-hidden': 'true' }, svgIcon(icon)),
+    el('h3', { text: title }),
+    el('p', { text }),
+  );
+}
+
+function useSite(url) {
+  if (state.busy) { toast('当前正在制作，请等待完成后再填入网址'); return; }
+  setView('make');
+  $('site-url').value = url;
+  showFormError('');
+  updateClearUrlState();
+  $('site-url').focus();
+}
+
+function renderHistory() {
+  const h = historyData();
+  const webList = $('website-history-list');
+  const sourceList = $('sources-history-list');
+  $('history-websites-count').textContent = `${h.websites.length} 条`;
+  $('history-sources-count').textContent = `${h.sources.length} 条`;
+
+  if (!h.websites.length) {
+    webList.replaceChildren(emptyState('globe', '还没有网站历史', '在「制作」提交一个网站后，它会出现在这里，方便再次使用。'));
+  } else {
+    webList.replaceChildren(...h.websites.map((site) => {
+      const meta = statusMeta(site.status);
+      return el('article', { class: 'history-row' },
+        el('span', { class: 'row-icon', 'aria-hidden': 'true' }, svgIcon('globe')),
+        el('div', { class: 'row-main' },
+          el('h3', { class: 'row-title', text: site.siteName || hostOf(site.url) || site.url }),
+          el('p', { class: 'row-url', text: site.url }),
+          el('div', { class: 'row-meta' },
+            el('span', { class: 'status-pill ' + meta.cls, title: site.errorMessage || meta.label }, el('i', { class: 'status-dot', 'aria-hidden': 'true' }), meta.label),
+            site.keyword ? el('span', { text: `关键词：${site.keyword}` }) : null,
+            site.updatedAt ? el('span', { text: friendlyTime(site.updatedAt) }) : null,
+          ),
+        ),
+        el('div', { class: 'row-actions' },
+          el('button', { class: 'btn btn-plain btn-small', type: 'button', onclick: () => useSite(site.url) }, '填入网址'),
+        ),
+      );
+    }));
+  }
+
+  if (!h.sources.length) {
+    sourceList.replaceChildren(emptyState('book', '还没有书源历史', '生成通过或仅部分通过的书源会自动保存在设置的书源文件夹里，并在这里留下记录。'));
+  } else {
+    sourceList.replaceChildren(...h.sources.map((record) => {
+      const meta = statusMeta(record.status);
+      const savedOk = Boolean(record.savedPath);
+      const copyBtn = el('button', { class: 'btn btn-plain btn-small', type: 'button' }, '复制');
+      copyBtn.addEventListener('click', () => copySource(record.source, copyBtn, '复制'));
+      return el('article', { class: 'history-row' },
+        el('span', { class: 'row-icon', 'aria-hidden': 'true' }, svgIcon('book')),
+        el('div', { class: 'row-main' },
+          el('h3', { class: 'row-title', text: record.siteName || '未命名书源' }),
+          el('div', { class: 'row-meta' },
+            el('span', { class: 'status-pill ' + meta.cls }, el('i', { class: 'status-dot', 'aria-hidden': 'true' }), meta.label),
+            record.keyword ? el('span', { text: `关键词：${record.keyword}` }) : null,
+            record.savedAt ? el('span', { text: friendlyTime(record.savedAt) }) : null,
+          ),
+          el('p', { class: 'row-saved' + (savedOk ? '' : ' is-error'), text: savedOk ? `已保存：${record.savedPath}` : `未写入文件夹：${record.saveError || '未知原因'}` }),
+        ),
+        el('div', { class: 'row-actions' },
+          copyBtn,
+          el('button', { class: 'btn btn-plain btn-small', type: 'button', onclick: () => useSite(record.url) }, '填入网址'),
+        ),
+      );
+    }));
+  }
+  updateHistoryUi();
+}
+
+function renderSettings() {
+  const h = historyData();
+  const settings = h.settings || {};
+  const pathNode = $('source-dir-path');
+  if (pathNode) pathNode.textContent = settings.sourceDir || '尚未设置';
+  const input = $('source-dir-input');
+  if (input && document.activeElement !== input) input.value = settings.sourceDir || '';
+  const defaultNode = $('source-dir-default');
+  if (defaultNode) defaultNode.textContent = settings.defaultSourceDir ? `默认文件夹：${settings.defaultSourceDir}` : '';
+  const countNode = $('settings-history-counts');
+  if (countNode) countNode.textContent = `网站历史 ${h.websites.length} 条 · 书源历史 ${h.sources.length} 条。只保存在这台电脑上。`;
+  updateHistoryUi();
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch('/api/history', { cache: 'no-store' });
+    if (!response.ok) throw new Error('无法读取本机历史');
+    state.history = await response.json();
+    renderHistory();
+    renderRecentSites();
+    renderSettings();
+    updateSaveStatus();
+    return true;
+  } catch {
+    // 保留上一次成功读取的数据；页面其它功能不受影响。
+    return false;
+  }
+}
+
+/* ---------- Clear history dialog ---------- */
+
+function closeClearDialog() {
+  const dialog = $('clear-dialog');
+  if (dialog?.open) dialog.close();
+}
+
+function openClearDialog(scope) {
+  if (!state.history) return;
+  const h = historyData();
+  const wc = h.websites.length;
+  const sc = h.sources.length;
+  const total = wc + sc;
+  if (total === 0) { toast('当前没有历史记录'); return; }
+  if (scope === 'websites' && wc === 0) { toast('还没有网站历史'); return; }
+  if (scope === 'sources' && sc === 0) { toast('还没有书源历史'); return; }
+  state.pendingClearScope = scope;
+  const all = scope === 'all';
+  const includeWebsites = all || scope === 'websites';
+  const includeSources = all || scope === 'sources';
+  $('clear-title').textContent = all ? '清空全部记录？' : scope === 'websites' ? '清空网站历史？' : '清空书源历史？';
+  $('clear-desc').textContent = '这些记录只保存在本机，清空后无法恢复。';
+  const summary = [];
+  if (includeWebsites) summary.push(['网站历史', `${wc} 条`]);
+  if (includeSources) summary.push(['书源历史', `${sc} 条`]);
+  if (includeWebsites) summary.push(['当前输入的网址', '将清空']);
+  $('clear-summary').replaceChildren(...summary.map(([label, value]) => el('li', {}, el('span', { text: label }), el('b', { text: value }))));
+  const savedCount = h.sources.filter((x) => x.savedPath).length;
+  const canDeleteFiles = includeSources && savedCount > 0;
+  $('clear-files-row').hidden = !canDeleteFiles;
+  $('clear-files-label').textContent = `同时删除本工具保存的书源文件（${savedCount} 个）`;
+  $('clear-delete-files').checked = false;
+  $('clear-note').textContent = canDeleteFiles
+    ? '只会删除记录中由本工具保存的 JSON 文件；书源文件夹中的其它文件不受影响。'
+    : '清空后，书源文件夹中原有的文件不会被删除。';
+  $('clear-error').hidden = true;
+  $('clear-error').textContent = '';
+  const confirm = $('clear-confirm-btn');
+  confirm.disabled = false;
+  confirm.textContent = all ? '清空全部记录' : scope === 'websites' ? '清空网站历史' : '清空书源历史';
+  const dialog = $('clear-dialog');
+  dialog.showModal();
+  $('clear-cancel-btn').focus();
+}
+
+async function confirmClear() {
+  const button = $('clear-confirm-btn');
+  const errorBox = $('clear-error');
+  const scope = state.pendingClearScope;
+  const deleteFiles = !$('clear-files-row').hidden && $('clear-delete-files').checked;
+  button.disabled = true;
+  errorBox.hidden = true;
+  try {
+    const response = await fetch('/api/history', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope, deleteFiles }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw makeError(data.error || '清空失败，请稍后再试');
+    if (scope === 'all' || scope === 'websites') {
+      $('site-url').value = '';
+      updateClearUrlState();
+      showFormError('');
+    }
+    closeClearDialog();
+    await loadHistory();
+    if (scope === 'all' || scope === 'websites') renderRecentSites();
+    const what = scope === 'all' ? '所有记录' : scope === 'websites' ? '网站历史' : '书源历史';
+    if (data.fileErrors?.length) {
+      toast(`已清空${what}，但有 ${data.fileErrors.length} 个文件未能删除：${data.fileErrors[0]}`, 4800);
+    } else if (deleteFiles && data.deletedFiles) {
+      toast(`已清空${what}，并删除 ${data.deletedFiles} 个书源文件`);
+    } else {
+      toast(`已清空${what}`);
+    }
+  } catch (error) {
+    errorBox.textContent = error?.userMessage || error?.message || '清空失败，请稍后再试';
+    errorBox.hidden = false;
+    button.disabled = false;
+  }
+}
+
+/* ---------- Settings actions ---------- */
+
+async function saveSourceDir(dir, { picker = false } = {}) {
+  const value = String(dir || '').trim();
+  if (!picker && !value) { showSettingsError('请先填写一个本机文件夹的绝对路径'); return; }
+  showSettingsError('');
+  const button = picker ? $('source-dir-pick-btn') : $('source-dir-save-btn');
+  const original = button.textContent;
+  button.disabled = true;
+  if (!picker) button.textContent = '正在设置…';
+  try {
+    let data;
+    if (picker) {
+      const response = await fetch('/api/settings/source-dir/pick', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      data = await response.json().catch(() => ({}));
+      if (!response.ok) throw makeError(data.error || '无法打开文件夹选择窗口');
+      if (data.canceled) return;
+    } else {
+      const response = await fetch('/api/settings/source-dir', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir: value }),
+      });
+      data = await response.json().catch(() => ({}));
+      if (!response.ok) throw makeError(data.error || '无法使用这个文件夹');
+    }
+    await loadHistory();
+    toast('书源保存文件夹已更新');
+  } catch (error) {
+    showSettingsError(error?.userMessage || error?.message || '无法使用这个文件夹');
+  } finally {
+    button.disabled = false;
+    if (!picker) button.textContent = original;
+  }
+}
+
+async function resetSourceDir() {
+  showSettingsError('');
+  const button = $('source-dir-reset-btn');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/settings/source-dir/reset', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw makeError(data.error || '无法恢复默认文件夹');
+    await loadHistory();
+    toast('已恢复默认书源文件夹');
+  } catch (error) {
+    showSettingsError(error?.userMessage || error?.message || '无法恢复默认文件夹');
+  } finally {
+    updateHistoryUi();
+  }
+}
+
+async function openSourceDir() {
+  showSettingsError('');
+  try {
+    const response = await fetch('/api/settings/source-dir/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw makeError(data.error || '无法打开文件夹');
+  } catch (error) {
+    showSettingsError(error?.userMessage || error?.message || '无法打开文件夹');
+  }
+}
+
+/* ---------- Init ---------- */
 
 async function init() {
   const form = $('analyze-form');
@@ -511,19 +932,79 @@ async function init() {
     event.preventDefault();
     startAnalysis(input.value);
   });
-  input.addEventListener('input', () => { if (!$('form-error').hidden) showFormError(''); });
+  input.addEventListener('input', () => {
+    updateClearUrlState();
+    if (!$('form-error').hidden) showFormError('');
+  });
+  $('clear-url-btn').addEventListener('click', () => {
+    if (state.busy) return;
+    input.value = '';
+    updateClearUrlState();
+    showFormError('');
+    input.focus();
+    toast('已清空网站链接');
+  });
+  for (const button of document.querySelectorAll('[data-nav-view]')) {
+    button.addEventListener('click', () => setView(button.dataset.navView));
+  }
+  document.querySelector('.brand')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    setView('make');
+  });
+  window.addEventListener('hashchange', () => {
+    const view = location.hash.replace(/^#/, '');
+    if (isView(view)) setView(view, { updateHash: false });
+  });
+
+  $('toolbar-clear-btn').addEventListener('click', () => openClearDialog('all'));
+  $('history-clear-all').addEventListener('click', () => openClearDialog('all'));
+  $('clear-websites-btn').addEventListener('click', () => openClearDialog('websites'));
+  $('clear-sources-btn').addEventListener('click', () => openClearDialog('sources'));
+  $('settings-clear-websites').addEventListener('click', () => openClearDialog('websites'));
+  $('settings-clear-sources').addEventListener('click', () => openClearDialog('sources'));
+  $('settings-clear-all').addEventListener('click', () => openClearDialog('all'));
+
+  const dialog = $('clear-dialog');
+  $('clear-cancel-btn').addEventListener('click', closeClearDialog);
+  $('clear-confirm-btn').addEventListener('click', confirmClear);
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) closeClearDialog(); });
+  dialog.addEventListener('close', () => { $('clear-confirm-btn').disabled = false; });
+
+  $('source-dir-pick-btn').addEventListener('click', () => saveSourceDir('', { picker: true }));
+  $('source-dir-save-btn').addEventListener('click', () => saveSourceDir($('source-dir-input').value));
+  $('source-dir-reset-btn').addEventListener('click', resetSourceDir);
+  $('source-dir-open-btn').addEventListener('click', openSourceDir);
+  $('source-dir-input').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); saveSourceDir($('source-dir-input').value); }
+  });
+
+  const initialView = location.hash.replace(/^#/, '');
+  setView(isView(initialView) ? initialView : 'make', { updateHash: false, refresh: false });
+  updateClearUrlState();
+
   try {
     const response = await fetch('/api/health', { cache: 'no-store' });
     if (!response.ok) throw new Error('health check failed');
     const health = await response.json();
     state.health = health;
-    if (health.version) $('version-foot').textContent = health.version;
+    if (health.version) {
+      for (const id of ['version-foot', 'version-foot-settings', 'about-version']) {
+        const node = $(id);
+        if (node) node.textContent = health.version;
+      }
+    }
     const demos = health.demoSites || [];
     if (health.allowPrivate && demos.length) {
       const box = $('demo-buttons');
       for (const demo of demos) {
         box.append(el('button', {
-          type: 'button', class: 'demo-btn', title: demo.description || '', onclick: () => { input.value = demo.url; $('keyword-override').value = ''; startAnalysis(demo.url); },
+          type: 'button', class: 'demo-btn', title: demo.description || '',
+          onclick: () => {
+            input.value = demo.url;
+            $('keyword-override').value = '';
+            updateClearUrlState();
+            startAnalysis(demo.url);
+          },
         }, demo.label));
       }
       $('demo-strip').hidden = false;
@@ -531,6 +1012,7 @@ async function init() {
   } catch {
     // 本机服务可能刚启动；不阻塞页面使用，提交时会给出错误提示。
   }
+  await loadHistory();
 }
 
 init();

@@ -1,24 +1,35 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { startFixtureServer } from './fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
 
 let fixture;
 let demoServer;
 let strictServer;
+let demoDataDir;
+let strictDataDir;
 
 before(async () => {
   fixture = await startFixtureServer();
+  demoDataDir = await mkdtemp(path.join(os.tmpdir(), 'pilot-server-test-'));
+  strictDataDir = await mkdtemp(path.join(os.tmpdir(), 'pilot-server-strict-'));
   demoServer = await createPilotServer({
     allowPrivate: true, minDelayMs: 0, maxConcurrent: 2,
+    dataDir: demoDataDir,
+    defaultSourceDir: path.join(demoDataDir, 'sources'),
     demoSites: [{ label: '清风书阁', url: `${fixture.url}/qingfeng/` }],
   });
-  strictServer = await createPilotServer({ allowPrivate: false, minDelayMs: 0 });
+  strictServer = await createPilotServer({ allowPrivate: false, minDelayMs: 0, dataDir: strictDataDir });
 });
 after(async () => {
   await demoServer.close();
   await strictServer.close();
   await fixture.close();
+  await rm(demoDataDir, { recursive: true, force: true });
+  await rm(strictDataDir, { recursive: true, force: true });
 });
 
 async function postJson(base, pathname, body, headers = {}) {
@@ -44,7 +55,7 @@ test('本机 API：健康检查、任务进度、通过结果与安全响应头'
   assert.equal(health.ok, true);
   assert.equal(health.allowPrivate, true);
   assert.equal(health.demoSites.length, 1);
-  assert.equal(health.version, '1.0.2');
+  assert.equal(health.version, '1.1.0');
 
   const homeRes = await fetch(demoServer.url + '/');
   assert.equal(homeRes.status, 200);

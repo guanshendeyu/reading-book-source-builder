@@ -3,10 +3,14 @@
  * 正式桌面启动（npm run desktop / 打包后的 exe）不会开启 allowPrivate，也不会带任何演示站点。
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { startFixtureServer } from '../tests/fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
 
 const fixture = await startFixtureServer();
+const demoDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'book-source-pilot-demo-'));
 const demos = [
   { label: '清风书阁', href: '/qingfeng/', description: 'GET 搜索 · 语义化 HTML · 独立目录页' },
   { label: '寒山书社 · POST', href: '/hanshan/', description: 'POST 表单搜索 · 独立目录页' },
@@ -19,6 +23,7 @@ const demos = [
 const app = await createPilotServer({
   allowPrivate: true,
   minDelayMs: 0,
+  dataDir: demoDataDir,
   demoSites: demos.map((d) => ({ label: d.label, url: fixture.url + d.href, description: d.description })),
 });
 console.log(`书源小助手演示模式：${app.url}`);
@@ -35,6 +40,7 @@ if (process.argv.includes('--open')) {
 async function shutdown() {
   await app.close().catch(() => {});
   await fixture.close().catch(() => {});
+  await fs.rm(demoDataDir, { recursive: true, force: true }).catch(() => {});
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

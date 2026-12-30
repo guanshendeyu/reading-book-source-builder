@@ -3,8 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { Fetcher, PilotError } from './core/fetcher.mjs';
 import { generateBookSource, PILOT_VERSION, PILOT_LIMITATIONS } from './core/generate.mjs';
+import { HistoryStore, defaultDataDir, defaultSourcesDir } from './history-store.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -37,6 +42,61 @@ async function readBody(req, limit = 16 * 1024) {
   return Buffer.concat(chunks).toString('utf-8');
 }
 
+function requireSameOriginJson(req, res, origin) {
+  const reqOrigin = req.headers.origin;
+  if (reqOrigin && reqOrigin !== origin) {
+    json(res, 403, { error: '拒绝非同源请求' });
+    return false;
+  }
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+    json(res, 415, { error: '请使用 application/json 请求' });
+    return false;
+  }
+  return true;
+}
+
+async function readJson(req, res, limit = 16 * 1024) {
+  try {
+    const raw = await readBody(req, limit);
+    return raw ? JSON.parse(raw) : {};
+  } catch (error) {
+    if (error?.code === 'BODY_TOO_LARGE') json(res, 413, { error: error.message });
+    else json(res, 400, { error: '请求 JSON 无法解析' });
+    return null;
+  }
+}
+
+/**
+ * 仅用于 Windows 桌面版：弹出一个系统原生的“选择文件夹”窗口，返回绝对路径。
+ * 脚本不拼接任何用户输入到代码里，路径以 PowerShell 单引号字面量传入。
+ */
+async function pickWindowsFolder(initialDir = '') {
+  if (process.platform !== 'win32') return { supported: false, path: '' };
+  const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const script = [
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
+    `$dialog.Description = ${psQuote('选择书源保存文件夹')}`,
+    '$dialog.ShowNewFolderButton = $true',
+    `$dialog.SelectedPath = ${psQuote(initialDir || '')}`,
+    'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) } else { [Console]::Out.Write("__PILOT_CANCELED__") }',
+  ].join('; ');
+  const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
+    encoding: 'utf8', windowsHide: true, timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024,
+  });
+  const text = String(stdout || '').trim();
+  return { supported: true, path: text === '__PILOT_CANCELED__' ? '' : text };
+}
+
+async function openLocalFolder(dir) {
+  await fs.mkdir(dir, { recursive: true });
+  const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const child = spawn(command, [dir], { detached: true, stdio: 'ignore', windowsHide: false });
+  child.on('error', () => { /* 文件夹打不开不影响设置已经保存；UI 会保持原状 */ });
+  child.unref();
+}
+
 function publicJob(job) {
   return {
     id: job.id,
@@ -54,6 +114,19 @@ export async function createPilotServer(options = {}) {
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
   const allowPrivate = options.allowPrivate === true;
   const minDelayMs = options.minDelayMs ?? 350;
+  const dataDir = path.resolve(options.dataDir || process.env.PILOT_DATA_DIR || defaultDataDir());
+  const explicitDataDir = Boolean(options.dataDir || process.env.PILOT_DATA_DIR);
+  const defaultSourceDir = path.resolve(
+    options.defaultSourceDir
+      || process.env.PILOT_SOURCE_DIR
+      || (explicitDataDir ? path.join(dataDir, '书源') : defaultSourcesDir()),
+  );
+  const historyStore = new HistoryStore({
+    dataDir,
+    defaultSourceDir,
+    maxWebsites: options.maxWebsiteHistory,
+    maxSources: options.maxSourceHistory,
+  });
   const jobs = new Map();
   let active = 0;
   const maxConcurrent = options.maxConcurrent ?? 2;
@@ -69,6 +142,7 @@ export async function createPilotServer(options = {}) {
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
         if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
+        if (url.pathname === '/api/history') return json(res, 200, await historyStore.getState());
         const match = /^\/api\/jobs\/([a-f0-9-]+)$/.exec(url.pathname);
         if (match) {
           const job = jobs.get(match[1]);
@@ -77,16 +151,72 @@ export async function createPilotServer(options = {}) {
         }
         return json(res, 404, { error: '接口不存在' });
       }
-      if (req.method === 'POST' && url.pathname === '/api/analyze') {
-        const reqOrigin = req.headers.origin;
-        if (reqOrigin && reqOrigin !== origin) return json(res, 403, { error: '拒绝非同源请求' });
-        if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) return json(res, 415, { error: '请使用 application/json 请求' });
-        let body;
+      if (req.method === 'DELETE' && url.pathname === '/api/history') {
+        if (!requireSameOriginJson(req, res, origin)) return;
+        const body = await readJson(req, res);
+        if (!body) return;
+        const scope = body.scope ?? 'all';
+        const deleteFiles = body.deleteFiles === true;
         try {
-          body = JSON.parse(await readBody(req));
-        } catch {
-          return json(res, 400, { error: '请求 JSON 无法解析' });
+          const summary = await historyStore.clear({ scope, deleteFiles });
+          return json(res, 200, { ok: true, ...summary, state: await historyStore.getState() });
+        } catch (error) {
+          if (error.code === 'INVALID_SCOPE') return json(res, 400, { error: error.message });
+          throw error;
         }
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/settings/source-dir')) {
+        if (!requireSameOriginJson(req, res, origin)) return;
+        const action = url.pathname.slice('/api/settings/source-dir'.length);
+        if (action === '/open') {
+          const body = await readJson(req, res);
+          if (!body) return;
+          try {
+            await openLocalFolder(await historyStore.getSourceDir());
+            return json(res, 200, { ok: true });
+          } catch (error) {
+            return json(res, 400, { error: `无法打开文件夹：${error.message}` });
+          }
+        }
+        if (action === '/reset') {
+          const body = await readJson(req, res);
+          if (!body) return;
+          try {
+            return json(res, 200, { ok: true, state: await historyStore.resetSourceDir() });
+          } catch (error) {
+            return json(res, 400, { error: `无法恢复默认文件夹：${error.message}` });
+          }
+        }
+        if (action === '/pick') {
+          const body = await readJson(req, res);
+          if (!body) return;
+          if (process.platform !== 'win32') return json(res, 501, { error: '当前系统不支持本机文件夹选择窗口，请展开“手动输入文件夹路径”填写绝对路径' });
+          try {
+            const picked = await pickWindowsFolder(await historyStore.getSourceDir());
+            if (!picked.path) return json(res, 200, { ok: true, canceled: true, state: await historyStore.getState() });
+            const state = await historyStore.setSourceDir(picked.path);
+            return json(res, 200, { ok: true, canceled: false, state });
+          } catch (error) {
+            return json(res, 400, { error: `无法使用这个文件夹：${error.message}` });
+          }
+        }
+        if (action === '') {
+          const body = await readJson(req, res);
+          if (!body) return;
+          try {
+            const dir = String(body.dir ?? '').trim();
+            if (!dir || dir.length > 1000) return json(res, 400, { error: '请填写 1 到 1000 个字符的文件夹绝对路径' });
+            return json(res, 200, { ok: true, state: await historyStore.setSourceDir(dir) });
+          } catch (error) {
+            return json(res, 400, { error: `无法使用这个文件夹：${error.message}` });
+          }
+        }
+        return json(res, 404, { error: '接口不存在' });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/analyze') {
+        if (!requireSameOriginJson(req, res, origin)) return;
+        const body = await readJson(req, res);
+        if (!body) return;
         const target = String(body?.url ?? '').trim();
         if (!target || target.length > 2048) return json(res, 400, { error: '请输入 1 到 2048 个字符的网站网址' });
         const keyword = String(body?.keyword ?? '').trim();
@@ -98,12 +228,14 @@ export async function createPilotServer(options = {}) {
           url: target,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          keyword,
           progress: [],
           error: null,
           result: null,
         };
         jobs.set(job.id, job);
         active += 1;
+        try { await historyStore.noteAnalyzeStart(job); } catch (historyError) { console.error('[history] start:', historyError?.message || historyError); }
         // 后台执行；前端轮询 /api/jobs/:id 获取进度与结果。
         (async () => {
           try {
@@ -124,9 +256,12 @@ export async function createPilotServer(options = {}) {
               },
             });
             job.result = result;
+            // 在对外显示“done”之前把历史/自动保存写完，避免前端刷新历史时出现竞态。
+            try { await historyStore.noteAnalyzeDone({ job, result }); } catch (historyError) { console.error('[history] done:', historyError?.message || historyError); }
             job.state = 'done';
             job.updatedAt = new Date().toISOString();
           } catch (error) {
+            try { await historyStore.noteAnalyzeDone({ job, result: null, error }); } catch (historyError) { console.error('[history] error:', historyError?.message || historyError); }
             job.state = 'error';
             job.error = error?.message || String(error);
             job.updatedAt = new Date().toISOString();
@@ -177,7 +312,7 @@ export async function createPilotServer(options = {}) {
   port = server.address().port;
   origin = `http://127.0.0.1:${port}`;
   return {
-    server, port, url: origin, allowPrivate,
+    server, port, url: origin, allowPrivate, dataDir, defaultSourceDir,
     close: async () => {
       for (const job of jobs.values()) if (job.state === 'running') job.state = 'cancelled';
       await new Promise((resolve) => server.close(resolve));
