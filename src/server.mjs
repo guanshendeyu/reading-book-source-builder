@@ -215,6 +215,7 @@ export async function createPilotServer(options = {}) {
     }
     if (!dataDir) dataDir = path.join(appRoot, 'data');
   }
+  const restrictedStorage = !explicitDataDir && path.resolve(dataDir) !== path.resolve(defaultDataDir());
   const defaultSourceDir = path.resolve(
     options.defaultSourceDir
       || process.env.PILOT_SOURCE_DIR
@@ -241,7 +242,7 @@ export async function createPilotServer(options = {}) {
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
         if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
-        if (url.pathname === '/api/history') return json(res, 200, await historyStore.getState());
+        if (url.pathname === '/api/history') return json(res, 200, { ...(await historyStore.getState()), restrictedStorage });
         if (url.pathname === '/api/settings/source-dir/files') {
           try {
             const dir = await historyStore.getSourceDir();

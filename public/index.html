@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-  <title>书源小助手 · 1.0.5</title>
+  <title>书源小助手 · 1.0.6</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -43,7 +43,7 @@
 
       <div class="sidebar-foot">
         <span class="local-status"><i aria-hidden="true"></i>仅在这台电脑上运行</span>
-        <span class="version-line">书源小助手 <span id="version-foot">1.0.5</span></span>
+        <span class="version-line">书源小助手 <span id="version-foot">1.0.6</span></span>
       </div>
     </aside>
 
@@ -205,6 +205,7 @@
                 <div class="setting-main">
                   <div class="setting-title">保存文件夹</div>
                   <p class="setting-desc">每次生成通过或仅部分通过的书源时，会在该文件夹留下一份带时间的可导入 JSON 副本。</p>
+                  <p id="settings-restricted-note" class="restricted-note" hidden>当前应用由受限会话启动：系统沙箱只允许写入应用解压目录，因此书源已自动保存在应用自己的 <code>data\书源</code> 文件夹。<strong>这不是管理员权限或磁盘问题，也无需更改文件夹</strong>；点「查看文件夹」即可查看文件与复制路径。</p>
                   <code id="source-dir-path" class="path-value">读取中…</code>
                   <p class="setting-foot" id="source-dir-default"></p>
                 </div>
@@ -214,7 +215,7 @@
                   <button id="source-dir-reset-btn" class="btn btn-plain btn-small" type="button">使用默认</button>
                 </div>
               </div>
-              <details class="disclosure manual-path">
+              <details id="source-dir-manual" class="disclosure manual-path">
                 <summary>
                   <span>手动输入文件夹路径</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
@@ -242,7 +243,7 @@
                   <div class="setting-title">书源小助手</div>
                   <p class="setting-desc">原版阅读 3.25 传统 JSON 书源 · 纯本机工具</p>
                 </div>
-                <span class="about-version">版本 <span id="about-version">1.0.5</span></span>
+                <span class="about-version">版本 <span id="about-version">1.0.6</span></span>
               </div>
               <div class="setting-row about-row">
                 <div class="setting-main">
@@ -254,7 +255,7 @@
           </section>
 
           <footer class="app-footer">
-            <p>书源小助手 <span id="version-foot-settings">1.0.5</span> <span class="dot-sep">·</span> 网站改版后书源可能失效</p>
+            <p>书源小助手 <span id="version-foot-settings">1.0.6</span> <span class="dot-sep">·</span> 网站改版后书源可能失效</p>
           </footer>
         </section>
       </main>

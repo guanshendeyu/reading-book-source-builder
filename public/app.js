@@ -119,7 +119,7 @@ function makeError(message) {
 }
 
 function historyData() {
-  return state.history || { websites: [], sources: [], settings: { sourceDir: '', defaultSourceDir: '' } };
+  return state.history || { websites: [], sources: [], settings: { sourceDir: '', defaultSourceDir: '' }, restrictedStorage: false };
 }
 
 function statusMeta(status) {
@@ -598,7 +598,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.5'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.6'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
@@ -741,6 +741,13 @@ function renderHistory() {
 function renderSettings() {
   const h = historyData();
   const settings = h.settings || {};
+  const restricted = Boolean(h.restrictedStorage);
+  const restrictedNote = $('settings-restricted-note');
+  if (restrictedNote) restrictedNote.hidden = !restricted;
+  for (const id of ['source-dir-pick-btn', 'source-dir-reset-btn', 'source-dir-manual']) {
+    const node = $(id);
+    if (node) node.hidden = restricted;
+  }
   const pathNode = $('source-dir-path');
   if (pathNode) pathNode.textContent = settings.sourceDir || '尚未设置';
   const input = $('source-dir-input');
@@ -914,6 +921,11 @@ async function showFolderDialog() {
   const dialog = $('folder-dialog');
   const list = $('folder-files');
   const errorBox = $('folder-dialog-error');
+  const restricted = Boolean(historyData().restrictedStorage);
+  $('explorer-open-btn').hidden = restricted;
+  $('folder-dialog-desc').textContent = restricted
+    ? '当前环境不允许从应用内调起资源管理器，书源文件列表显示在下方；可复制路径后在资源管理器中手动打开。'
+    : '这里显示本工具自动保存的书源 JSON 副本。';
   errorBox.hidden = true;
   errorBox.textContent = '';
   $('folder-dialog-path').textContent = historyData().settings.sourceDir || '读取中…';
