@@ -122,7 +122,7 @@ test('旧版 history.json 兼容：忽略并清理 savedPath/settings 字段，�
       websites: [{ id: 'w1', url: 'https://example.test/', status: 'passed' }],
       sources: [{
         id: 's1', jobId: 'old-job', siteName: '旧书源', status: 'passed', keyword: '', url: 'https://example.test/',
-        version: '1.0.4', generatedAt: now, savedAt: now, filename: '旧书源.json', savedPath: oldFile, saveError: '',
+        version: '1.0.2', generatedAt: now, savedAt: now, filename: '旧书源.json', savedPath: oldFile, saveError: '',
         source: { bookSourceName: '旧书源' },
       }],
       settings: { sourceDir: oldDir, defaultSourceDir: oldDir },
