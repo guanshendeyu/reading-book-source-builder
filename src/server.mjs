@@ -3,13 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { Fetcher, PilotError } from './core/fetcher.mjs';
 import { generateBookSource, PILOT_VERSION, PILOT_LIMITATIONS } from './core/generate.mjs';
 import { HistoryStore, defaultDataDir } from './history-store.mjs';
-
-const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -79,112 +75,6 @@ async function canUseDirectory(dir) {
   }
 }
 
-/**
- * 仅用于 Windows 桌面版：弹出一个系统原生的“选择文件夹”窗口，返回绝对路径。
- * 脚本不拼接任何用户输入到代码里，路径以 PowerShell 单引号字面量传入。
- */
-async function pickWindowsFolder(initialDir = '') {
-  if (process.platform !== 'win32') return { supported: false, path: '' };
-  const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
-  const script = [
-    'Add-Type -AssemblyName System.Windows.Forms',
-    'Add-Type -AssemblyName System.Drawing',
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    // 用一个置顶、不可见的属主窗口，保证系统文件夹对话框显示在 Edge 应用窗口之前，
-    // 而不是作为无属主窗口被留在桌面/后面。
-    '$owner = New-Object System.Windows.Forms.Form',
-    `$owner.Text = ${psQuote('选择书源保存文件夹')}`,
-    '$owner.TopMost = $true',
-    '$owner.ShowInTaskbar = $false',
-    '$owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow',
-    '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual',
-    '$screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea',
-    '$owner.Location = New-Object System.Drawing.Point([int]($screen.X + $screen.Width / 2), [int]($screen.Y + $screen.Height / 2))',
-    '$owner.Size = New-Object System.Drawing.Size(1, 1)',
-    '$owner.Opacity = 0',
-    '$owner.Show()',
-    '$owner.Activate()',
-    '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
-    `$dialog.Description = ${psQuote('选择书源保存文件夹')}`,
-    '$dialog.ShowNewFolderButton = $true',
-    `$dialog.SelectedPath = ${psQuote(initialDir || '')}`,
-    '$result = $dialog.ShowDialog($owner)',
-    '$selected = $dialog.SelectedPath',
-    '$dialog.Dispose()',
-    '$owner.Close()',
-    '$owner.Dispose()',
-    'if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($selected) } else { [Console]::Out.Write("__PILOT_CANCELED__") }',
-  ].join('\n');
-  const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
-    encoding: 'utf8', windowsHide: true, timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024,
-  });
-  const text = String(stdout || '').trim();
-  return { supported: true, path: text === '__PILOT_CANCELED__' ? '' : text };
-}
-
-async function openLocalFolder(dir) {
-  await fs.mkdir(dir, { recursive: true });
-  if (process.platform === 'win32') {
-    const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
-    const script = [
-      '$ErrorActionPreference = "Stop"',
-      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      `$want = ${psQuote(dir)}`,
-      "$wantNorm = $want.TrimEnd('\\')",
-      '$shell = New-Object -ComObject Shell.Application',
-      'function Get-PilotFolderWindow {',
-      '  param($shell, [string]$wantNorm)',
-      '  foreach ($w in @($shell.Windows())) {',
-      '    try {',
-      '      $u = [Uri]$w.LocationURL',
-      '      $p = [Uri]::UnescapeDataString($u.LocalPath)',
-      "      if ($p.TrimEnd('\\') -ieq $wantNorm) { return $w }",
-      '    } catch { }',
-      '  }',
-      '  return $null',
-      '}',
-      '$target = Get-PilotFolderWindow $shell $wantNorm',
-      'if (-not $target) {',
-      '  $explorer = Join-Path $env:WINDIR "explorer.exe"',
-      '  Start-Process -FilePath $explorer -ArgumentList (\'"\' + $want + \'"\') | Out-Null',
-      '  for ($i = 0; $i -lt 30 -and -not $target; $i++) {',
-      '    Start-Sleep -Milliseconds 200',
-      '    $shell = New-Object -ComObject Shell.Application',
-      '    $target = Get-PilotFolderWindow $shell $wantNorm',
-      '  }',
-      '}',
-      'if ($target) {',
-      '  try {',
-      '    $ws = New-Object -ComObject WScript.Shell',
-      '    $title = [string]$target.LocationName',
-      '    if (-not $title) { $title = Split-Path $want -Leaf }',
-      '    [void]$ws.AppActivate($title)',
-      '  } catch { }',
-      '  [Console]::Out.Write("OK")',
-      '} else {',
-      '  [Console]::Out.Write("NOT_FOUND")',
-      '  exit 1',
-      '}',
-    ].join('\n');
-    try {
-      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
-        encoding: 'utf8', windowsHide: true, timeout: 25000, maxBuffer: 64 * 1024,
-      });
-      if (!String(stdout || '').includes('OK')) throw new Error('文件资源管理器窗口没有出现');
-      return;
-    } catch (error) {
-      console.error('[open-folder] PowerShell foreground helper failed:', error?.message || error);
-      // 在受限环境（部分沙箱/安全策略）下系统不允许从本进程枚举或激活资源管理器。
-      // 不假装成功：返回明确错误，界面会引导用户使用应用内文件列表或“复制路径”。
-      throw new Error('资源管理器无法在当前环境中打开；请使用应用内文件列表或“复制路径”');
-    }
-  }
-  const command = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const child = spawn(command, [dir], { detached: true, stdio: 'ignore', windowsHide: false });
-  child.on('error', () => {});
-  child.unref();
-}
-
 function publicJob(job) {
   return {
     id: job.id,
@@ -215,15 +105,8 @@ export async function createPilotServer(options = {}) {
     }
     if (!dataDir) dataDir = path.join(appRoot, 'data');
   }
-  const restrictedStorage = !explicitDataDir && path.resolve(dataDir) !== path.resolve(defaultDataDir());
-  const defaultSourceDir = path.resolve(
-    options.defaultSourceDir
-      || process.env.PILOT_SOURCE_DIR
-      || path.join(dataDir, '书源'),
-  );
   const historyStore = new HistoryStore({
     dataDir,
-    defaultSourceDir,
     maxWebsites: options.maxWebsiteHistory,
     maxSources: options.maxSourceHistory,
   });
@@ -242,29 +125,7 @@ export async function createPilotServer(options = {}) {
       const url = new URL(req.url, origin);
       if (req.method === 'GET' && url.pathname.startsWith('/api/')) {
         if (url.pathname === '/api/health') return json(res, 200, { ok: true, version: PILOT_VERSION, mode: 'local-pilot', allowPrivate, demoSites: options.demoSites || [], limitations: PILOT_LIMITATIONS });
-        if (url.pathname === '/api/history') return json(res, 200, { ...(await historyStore.getState()), restrictedStorage });
-        if (url.pathname === '/api/settings/source-dir/files') {
-          try {
-            const dir = await historyStore.getSourceDir();
-            const entries = [];
-            try {
-              const dirents = await fs.readdir(dir, { withFileTypes: true });
-              for (const ent of dirents) {
-                if (!ent.isFile() || !ent.name.toLowerCase().endsWith('.json')) continue;
-                try {
-                  const st = await fs.stat(path.join(dir, ent.name));
-                  entries.push({ name: ent.name, size: st.size, modifiedAt: st.mtime.toISOString() });
-                } catch { /* 文件在列表过程中被删除/改名，跳过 */ }
-              }
-            } catch (error) {
-              if (error.code !== 'ENOENT') throw error;
-            }
-            entries.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
-            return json(res, 200, { sourceDir: dir, files: entries.slice(0, 200) });
-          } catch (error) {
-            return json(res, 400, { error: `无法读取书源文件夹：${error.message}` });
-          }
-        }
+        if (url.pathname === '/api/history') return json(res, 200, await historyStore.getState());
         const match = /^\/api\/jobs\/([a-f0-9-]+)$/.exec(url.pathname);
         if (match) {
           const job = jobs.get(match[1]);
@@ -278,62 +139,13 @@ export async function createPilotServer(options = {}) {
         const body = await readJson(req, res);
         if (!body) return;
         const scope = body.scope ?? 'all';
-        const deleteFiles = body.deleteFiles === true;
         try {
-          const summary = await historyStore.clear({ scope, deleteFiles });
+          const summary = await historyStore.clear({ scope });
           return json(res, 200, { ok: true, ...summary, state: await historyStore.getState() });
         } catch (error) {
           if (error.code === 'INVALID_SCOPE') return json(res, 400, { error: error.message });
           throw error;
         }
-      }
-      if (req.method === 'POST' && url.pathname.startsWith('/api/settings/source-dir')) {
-        if (!requireSameOriginJson(req, res, origin)) return;
-        const action = url.pathname.slice('/api/settings/source-dir'.length);
-        if (action === '/open') {
-          const body = await readJson(req, res);
-          if (!body) return;
-          try {
-            await openLocalFolder(await historyStore.getSourceDir());
-            return json(res, 200, { ok: true });
-          } catch (error) {
-            return json(res, 400, { error: `无法打开文件夹：${error.message}` });
-          }
-        }
-        if (action === '/reset') {
-          const body = await readJson(req, res);
-          if (!body) return;
-          try {
-            return json(res, 200, { ok: true, state: await historyStore.resetSourceDir() });
-          } catch (error) {
-            return json(res, 400, { error: `无法恢复默认文件夹：${error.message}` });
-          }
-        }
-        if (action === '/pick') {
-          const body = await readJson(req, res);
-          if (!body) return;
-          if (process.platform !== 'win32') return json(res, 501, { error: '当前系统不支持本机文件夹选择窗口，请展开“手动输入文件夹路径”填写绝对路径' });
-          try {
-            const picked = await pickWindowsFolder(await historyStore.getSourceDir());
-            if (!picked.path) return json(res, 200, { ok: true, canceled: true, state: await historyStore.getState() });
-            const state = await historyStore.setSourceDir(picked.path);
-            return json(res, 200, { ok: true, canceled: false, state });
-          } catch (error) {
-            return json(res, 400, { error: `无法使用这个文件夹：${error.message}` });
-          }
-        }
-        if (action === '') {
-          const body = await readJson(req, res);
-          if (!body) return;
-          try {
-            const dir = String(body.dir ?? '').trim();
-            if (!dir || dir.length > 1000) return json(res, 400, { error: '请填写 1 到 1000 个字符的文件夹绝对路径' });
-            return json(res, 200, { ok: true, state: await historyStore.setSourceDir(dir) });
-          } catch (error) {
-            return json(res, 400, { error: `无法使用这个文件夹：${error.message}` });
-          }
-        }
-        return json(res, 404, { error: '接口不存在' });
       }
       if (req.method === 'POST' && url.pathname === '/api/analyze') {
         if (!requireSameOriginJson(req, res, origin)) return;
@@ -434,7 +246,7 @@ export async function createPilotServer(options = {}) {
   port = server.address().port;
   origin = `http://127.0.0.1:${port}`;
   return {
-    server, port, url: origin, allowPrivate, dataDir, defaultSourceDir,
+    server, port, url: origin, allowPrivate, dataDir,
     close: async () => {
       for (const job of jobs.values()) if (job.state === 'running') job.state = 'cancelled';
       await new Promise((resolve) => server.close(resolve));

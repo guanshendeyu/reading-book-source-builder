@@ -119,7 +119,7 @@ function makeError(message) {
 }
 
 function historyData() {
-  return state.history || { websites: [], sources: [], settings: { sourceDir: '', defaultSourceDir: '' }, restrictedStorage: false };
+  return state.history || { websites: [], sources: [] };
 }
 
 function statusMeta(status) {
@@ -598,7 +598,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.6'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.7'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
@@ -621,10 +621,8 @@ function updateSaveStatus() {
   const source = (historyData().sources || []).find((x) => x.jobId === state.lastFinishedJobId);
   if (!source) { node.hidden = true; return; }
   node.hidden = false;
-  node.classList.toggle('is-error', !source.savedPath);
-  node.textContent = source.savedPath
-    ? `已保存到书源文件夹：${source.savedPath}`
-    : `未能保存到书源文件夹：${source.saveError || '未知原因'}。仍可复制或下载。`;
+  node.classList.remove('is-error');
+  node.textContent = '已将书源记录到「历史」，可随时复制或填入网址；不会自动保存 JSON 文件副本。';
 }
 
 /* ---------- History ---------- */
@@ -642,8 +640,6 @@ function updateHistoryUi() {
   setDisabled('clear-websites-btn', wc === 0);
   setDisabled('clear-sources-btn', sc === 0);
   setDisabled('history-clear-all', total === 0);
-  const settings = h.settings || {};
-  setDisabled('source-dir-reset-btn', !settings.sourceDir || settings.sourceDir === settings.defaultSourceDir);
 }
 
 function renderRecentSites() {
@@ -710,11 +706,10 @@ function renderHistory() {
   }
 
   if (!h.sources.length) {
-    sourceList.replaceChildren(emptyState('book', '还没有书源历史', '生成通过或仅部分通过的书源会自动保存在设置的书源文件夹里，并在这里留下记录。'));
+    sourceList.replaceChildren(emptyState('book', '还没有书源历史', '生成通过或仅部分通过的书源会记录在这里，可随时复制或填入网址；不会自动保存 JSON 文件。'));
   } else {
     sourceList.replaceChildren(...h.sources.map((record) => {
       const meta = statusMeta(record.status);
-      const savedOk = Boolean(record.savedPath);
       const copyBtn = el('button', { class: 'btn btn-plain btn-small', type: 'button' }, '复制');
       copyBtn.addEventListener('click', () => copySource(record.source, copyBtn, '复制'));
       return el('article', { class: 'history-row' },
@@ -726,7 +721,6 @@ function renderHistory() {
             record.keyword ? el('span', { text: `关键词：${record.keyword}` }) : null,
             record.savedAt ? el('span', { text: friendlyTime(record.savedAt) }) : null,
           ),
-          el('p', { class: 'row-saved' + (savedOk ? '' : ' is-error'), text: savedOk ? `已保存：${record.savedPath}` : `未写入文件夹：${record.saveError || '未知原因'}` }),
         ),
         el('div', { class: 'row-actions' },
           copyBtn,
@@ -738,25 +732,6 @@ function renderHistory() {
   updateHistoryUi();
 }
 
-function renderSettings() {
-  const h = historyData();
-  const settings = h.settings || {};
-  const restricted = Boolean(h.restrictedStorage);
-  const restrictedNote = $('settings-restricted-note');
-  if (restrictedNote) restrictedNote.hidden = !restricted;
-  for (const id of ['source-dir-pick-btn', 'source-dir-reset-btn', 'source-dir-manual']) {
-    const node = $(id);
-    if (node) node.hidden = restricted;
-  }
-  const pathNode = $('source-dir-path');
-  if (pathNode) pathNode.textContent = settings.sourceDir || '尚未设置';
-  const input = $('source-dir-input');
-  if (input && document.activeElement !== input) input.value = settings.sourceDir || '';
-  const defaultNode = $('source-dir-default');
-  if (defaultNode) defaultNode.textContent = settings.defaultSourceDir ? `默认文件夹：${settings.defaultSourceDir}` : '';
-  updateHistoryUi();
-}
-
 async function loadHistory() {
   try {
     const response = await fetch('/api/history', { cache: 'no-store' });
@@ -764,7 +739,6 @@ async function loadHistory() {
     state.history = await response.json();
     renderHistory();
     renderRecentSites();
-    renderSettings();
     updateSaveStatus();
     return true;
   } catch {
@@ -799,14 +773,7 @@ function openClearDialog(scope) {
   if (includeWebsites) summary.push(['网站历史', `${wc} 条`]);
   if (includeSources) summary.push(['书源历史', `${sc} 条`]);
   $('clear-summary').replaceChildren(...summary.map(([label, value]) => el('li', {}, el('span', { text: label }), el('b', { text: value }))));
-  const savedCount = h.sources.filter((x) => x.savedPath).length;
-  const canDeleteFiles = includeSources && savedCount > 0;
-  $('clear-files-row').hidden = !canDeleteFiles;
-  $('clear-files-label').textContent = `同时删除本工具保存的书源文件（${savedCount} 个）`;
-  $('clear-delete-files').checked = false;
-  $('clear-note').textContent = canDeleteFiles
-    ? '只会删除记录中由本工具保存的 JSON 文件；书源文件夹中的其它文件不受影响。'
-    : '清空后，书源文件夹中原有的文件不会被删除。';
+  $('clear-note').textContent = '只清除书源历史记录，不会删除任何文件。';
   $('clear-error').hidden = true;
   $('clear-error').textContent = '';
   const confirm = $('clear-confirm-btn');
@@ -821,176 +788,24 @@ async function confirmClear() {
   const button = $('clear-confirm-btn');
   const errorBox = $('clear-error');
   const scope = state.pendingClearScope;
-  const deleteFiles = !$('clear-files-row').hidden && $('clear-delete-files').checked;
   button.disabled = true;
   errorBox.hidden = true;
   try {
     const response = await fetch('/api/history', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scope, deleteFiles }),
+      body: JSON.stringify({ scope }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw makeError(data.error || '清空失败，请稍后再试');
     closeClearDialog();
     await loadHistory();
     const what = scope === 'all' ? '所有记录' : scope === 'websites' ? '网站历史' : '书源历史';
-    if (data.fileErrors?.length) {
-      toast(`已清空${what}，但有 ${data.fileErrors.length} 个文件未能删除：${data.fileErrors[0]}`, 4800);
-    } else if (deleteFiles && data.deletedFiles) {
-      toast(`已清空${what}，并删除 ${data.deletedFiles} 个书源文件`);
-    } else {
-      toast(`已清空${what}`);
-    }
+    toast(`已清空${what}`);
   } catch (error) {
     errorBox.textContent = error?.userMessage || error?.message || '清空失败，请稍后再试';
     errorBox.hidden = false;
     button.disabled = false;
-  }
-}
-
-/* ---------- Settings actions ---------- */
-
-async function saveSourceDir(dir, { picker = false } = {}) {
-  const value = String(dir || '').trim();
-  if (!picker && !value) { showSettingsError('请先填写一个本机文件夹的绝对路径'); return; }
-  showSettingsError('');
-  const button = picker ? $('source-dir-pick-btn') : $('source-dir-save-btn');
-  const original = button.textContent;
-  button.disabled = true;
-  button.textContent = picker ? '选择中…' : '正在设置…';
-  if (picker) toast('已打开文件夹选择窗口，请在弹出的窗口中选择', 4200);
-  try {
-    let data;
-    if (picker) {
-      const response = await fetch('/api/settings/source-dir/pick', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-      });
-      data = await response.json().catch(() => ({}));
-      if (!response.ok) throw makeError(data.error || '无法打开文件夹选择窗口');
-      if (data.canceled) return;
-    } else {
-      const response = await fetch('/api/settings/source-dir', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir: value }),
-      });
-      data = await response.json().catch(() => ({}));
-      if (!response.ok) throw makeError(data.error || '无法使用这个文件夹');
-    }
-    await loadHistory();
-    toast('书源保存文件夹已更新');
-  } catch (error) {
-    showSettingsError(error?.userMessage || error?.message || '无法使用这个文件夹');
-  } finally {
-    button.disabled = false;
-    button.textContent = original;
-  }
-}
-
-async function resetSourceDir() {
-  showSettingsError('');
-  const button = $('source-dir-reset-btn');
-  button.disabled = true;
-  try {
-    const response = await fetch('/api/settings/source-dir/reset', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw makeError(data.error || '无法恢复默认文件夹');
-    await loadHistory();
-    toast('已恢复默认书源文件夹');
-  } catch (error) {
-    showSettingsError(error?.userMessage || error?.message || '无法恢复默认文件夹');
-  } finally {
-    updateHistoryUi();
-  }
-}
-
-function closeFolderDialog() {
-  const dialog = $('folder-dialog');
-  if (dialog?.open) dialog.close();
-}
-
-function formatFileSize(bytes) {
-  const n = Number(bytes) || 0;
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
-async function showFolderDialog() {
-  const dialog = $('folder-dialog');
-  const list = $('folder-files');
-  const errorBox = $('folder-dialog-error');
-  const restricted = Boolean(historyData().restrictedStorage);
-  $('explorer-open-btn').hidden = restricted;
-  $('folder-dialog-desc').textContent = restricted
-    ? '当前环境不允许从应用内调起资源管理器，书源文件列表显示在下方；可复制路径后在资源管理器中手动打开。'
-    : '这里显示本工具自动保存的书源 JSON 副本。';
-  errorBox.hidden = true;
-  errorBox.textContent = '';
-  $('folder-dialog-path').textContent = historyData().settings.sourceDir || '读取中…';
-  list.replaceChildren(el('div', { class: 'folder-empty', text: '正在读取文件夹…' }));
-  if (!dialog.open) dialog.showModal();
-  try {
-    const response = await fetch('/api/settings/source-dir/files', { cache: 'no-store' });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw makeError(data.error || '无法读取书源文件夹');
-    $('folder-dialog-path').textContent = data.sourceDir || '';
-    if (!data.files?.length) {
-      list.replaceChildren(el('div', { class: 'folder-empty', text: '文件夹里还没有由本工具保存的书源 JSON。生成一次书源后会自动出现在这里。' }));
-      return;
-    }
-    list.replaceChildren(...data.files.map((file) => el('div', { class: 'folder-file' },
-      el('span', { class: 'folder-file-name', text: file.name }),
-      el('span', { class: 'folder-file-meta', text: `${formatFileSize(file.size)} · ${friendlyTime(file.modifiedAt)}` }),
-    )));
-  } catch (error) {
-    list.replaceChildren();
-    errorBox.textContent = error?.userMessage || error?.message || '无法读取书源文件夹';
-    errorBox.hidden = false;
-  }
-}
-
-async function copyFolderPath() {
-  const text = $('folder-dialog-path').textContent.trim();
-  if (!text || text === '读取中…') return;
-  let ok = false;
-  try {
-    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); ok = true; }
-  } catch { /* fallback below */ }
-  if (!ok) {
-    try {
-      const area = el('textarea', { style: 'position:fixed;left:-9999px;top:0', readonly: 'readonly' });
-      area.value = text;
-      document.body.append(area);
-      area.select();
-      ok = document.execCommand('copy');
-      area.remove();
-    } catch { ok = false; }
-  }
-  toast(ok ? '已复制文件夹路径' : '浏览器不允许自动复制，请手动选择路径');
-}
-
-async function openExplorerFolder() {
-  const button = $('explorer-open-btn');
-  const errorBox = $('folder-dialog-error');
-  const original = button.textContent;
-  button.disabled = true;
-  button.textContent = '正在打开…';
-  errorBox.hidden = true;
-  try {
-    const response = await fetch('/api/settings/source-dir/open', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw makeError(data.error || '无法打开文件夹');
-    toast('已请求在资源管理器中打开；若没有弹出，请使用“复制路径”');
-  } catch (error) {
-    errorBox.textContent = error?.userMessage || error?.message || '无法打开文件夹，请使用“复制路径”';
-    errorBox.hidden = false;
-  } finally {
-    button.disabled = false;
-    button.textContent = original;
   }
 }
 
@@ -1037,17 +852,6 @@ async function init() {
   dialog.addEventListener('click', (event) => { if (event.target === dialog) closeClearDialog(); });
   dialog.addEventListener('close', () => { $('clear-confirm-btn').disabled = false; });
 
-  $('source-dir-pick-btn').addEventListener('click', () => saveSourceDir('', { picker: true }));
-  $('source-dir-save-btn').addEventListener('click', () => saveSourceDir($('source-dir-input').value));
-  $('source-dir-reset-btn').addEventListener('click', resetSourceDir);
-  $('source-dir-open-btn').addEventListener('click', showFolderDialog);
-  $('source-dir-input').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') { event.preventDefault(); saveSourceDir($('source-dir-input').value); }
-  });
-  $('folder-close-btn').addEventListener('click', closeFolderDialog);
-  $('folder-copy-path-btn').addEventListener('click', copyFolderPath);
-  $('explorer-open-btn').addEventListener('click', openExplorerFolder);
-  $('folder-dialog').addEventListener('click', (event) => { if (event.target === $('folder-dialog')) closeFolderDialog(); });
 
   const initialView = location.hash.replace(/^#/, '');
   setView(isView(initialView) ? initialView : 'make', { updateHash: false, refresh: false });

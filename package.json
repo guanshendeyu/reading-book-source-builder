@@ -1,9 +1,9 @@
 {
   "name": "booksource-pilot",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "license": "MIT",
-  "description": "书源小助手 1.0.6：合规优先，输入网址，自动生成并本地验证原版阅读 3.25 传统 JSON 书源。",
+  "description": "书源小助手 1.0.7：合规优先，输入网址，自动生成并本地验证原版阅读 3.25 传统 JSON 书源。",
   "repository": {
     "type": "git",
     "url": "https://github.com/guanshendeyu/reading-book-source-builder.git"

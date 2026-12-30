@@ -19,7 +19,6 @@ before(async () => {
   demoServer = await createPilotServer({
     allowPrivate: true, minDelayMs: 0, maxConcurrent: 2,
     dataDir: demoDataDir,
-    defaultSourceDir: path.join(demoDataDir, 'sources'),
     demoSites: [{ label: '清风书阁', url: `${fixture.url}/qingfeng/` }],
   });
   strictServer = await createPilotServer({ allowPrivate: false, minDelayMs: 0, dataDir: strictDataDir });
@@ -55,7 +54,7 @@ test('本机 API：健康检查、任务进度、通过结果与安全响应头'
   assert.equal(health.ok, true);
   assert.equal(health.allowPrivate, true);
   assert.equal(health.demoSites.length, 1);
-  assert.equal(health.version, '1.0.6');
+  assert.equal(health.version, '1.0.7');
 
   const homeRes = await fetch(demoServer.url + '/');
   assert.equal(homeRes.status, 200);

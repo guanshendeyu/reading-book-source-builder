@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startFixtureServer } from './fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
-import { HistoryStore, defaultSourcesDir } from '../src/history-store.mjs';
+import { HistoryStore } from '../src/history-store.mjs';
 
 async function exists(file) {
   try { await access(file); return true; } catch { return false; }
@@ -40,28 +40,27 @@ async function generate(base, url, keyword = '') {
   return job;
 }
 
-async function setupServer(root, fixtureUrl, extra = {}) {
+async function setupServer(root, extra = {}) {
   const dataDir = path.join(root, 'data');
-  const sourceDir = path.join(root, 'sources');
   const server = await createPilotServer({
     allowPrivate: true, minDelayMs: 0, maxConcurrent: 2,
-    dataDir, defaultSourceDir: sourceDir, ...extra,
+    dataDir, ...extra,
   });
-  return { server, dataDir, sourceDir };
+  return { server, dataDir };
 }
 
-test('书源历史：生成后自动保存到选定文件夹，并在服务重启后保留', async () => {
+test('书源历史：生成后只记录到 history.json，不再自动保存独立 JSON 副本，服务重启后保留', async () => {
   const fixture = await startFixtureServer();
   const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-history-test-'));
   let instance;
   try {
-    instance = await setupServer(root, fixture.url);
-    const { server, dataDir, sourceDir } = instance;
+    instance = await setupServer(root);
+    const { server, dataDir } = instance;
     const initial = await (await fetch(server.url + '/api/history')).json();
     assert.deepEqual(initial.websites, []);
     assert.deepEqual(initial.sources, []);
-    assert.equal(path.resolve(initial.settings.sourceDir), path.resolve(sourceDir));
-    assert.equal(path.resolve(initial.settings.defaultSourceDir), path.resolve(sourceDir));
+    assert.equal(Object.hasOwn(initial, 'settings'), false, '书源文件夹设置应已移除');
+    assert.equal(Object.hasOwn(initial, 'restrictedStorage'), false);
 
     const job = await generate(server.url, `${fixture.url}/qingfeng/`);
     const history = await (await fetch(server.url + '/api/history')).json();
@@ -76,30 +75,31 @@ test('书源历史：生成后自动保存到选定文件夹，并在服务重�
     assert.equal(record.status, 'passed');
     assert.equal(record.siteName, '清风书阁');
     assert.equal(record.jobId, job.id);
-    assert.match(record.filename, /^清风书阁-\d{8}-\d{6}\.json$/);
-    assert.equal(path.dirname(record.savedPath), sourceDir);
-    assert.equal(await exists(record.savedPath), true);
-    const disk = JSON.parse(await readFile(record.savedPath, 'utf8'));
-    assert.equal(Array.isArray(disk), true);
-    assert.equal(disk.length, 1);
-    assert.equal(disk[0].bookSourceName, '清风书阁');
-    assert.equal(disk[0].ruleToc.chapterList, job.result.source.ruleToc.chapterList);
     assert.deepEqual(record.source, job.result.source);
-    assert.equal(record.saveError, '');
-    const files = (await readdir(sourceDir)).filter((x) => x.endsWith('.json'));
-    assert.equal(files.length, 1);
+    assert.equal(record.savedPath, undefined, '书源记录不应再包含自动保存文件路径');
+    assert.equal(record.saveError, undefined);
+    assert.equal(record.filename, undefined);
+    assert.equal(Object.hasOwn(history, 'settings'), false);
+
+    // 除历史文件本身外，不应生成任何书源 JSON 副本或 sources 文件夹。
+    const topLevel = await readdir(root);
+    assert.deepEqual(topLevel.sort(), ['data']);
+    const dataFiles = await readdir(dataDir);
+    assert.deepEqual(dataFiles.filter((name) => name.toLowerCase().endsWith('.json')).sort(), ['history.json']);
     const rawHistory = JSON.parse(await readFile(path.join(dataDir, 'history.json'), 'utf8'));
     assert.equal(rawHistory.sources.length, 1);
     assert.equal(rawHistory.websites.length, 1);
+    assert.equal(Object.hasOwn(rawHistory, 'settings'), false);
 
-    // 关闭后以同一 dataDir 重启，历史与保存目录仍可读取（Edge 临时 profile 被清理也不影响）。
+    // 关闭后以同一 dataDir 重启，历史仍可读取（Edge 临时 profile 被清理也不影响）。
     await server.close();
-    instance = await setupServer(root, fixture.url);
+    instance = await setupServer(root);
     const persisted = await (await fetch(instance.server.url + '/api/history')).json();
     assert.equal(persisted.websites.length, 1);
     assert.equal(persisted.sources.length, 1);
-    assert.equal(persisted.sources[0].savedPath, record.savedPath);
-    assert.equal(path.resolve(persisted.settings.sourceDir), path.resolve(sourceDir));
+    assert.deepEqual(persisted.sources[0].source, job.result.source);
+    assert.equal(persisted.sources[0].savedPath, undefined);
+    assert.equal(Object.hasOwn(persisted, 'settings'), false);
   } finally {
     if (instance?.server) await instance.server.close().catch(() => {});
     await fixture.close();
@@ -107,109 +107,96 @@ test('书源历史：生成后自动保存到选定文件夹，并在服务重�
   }
 });
 
-test('书源文件夹可更改并持久化：新书源进新文件夹，旧文件保留，非法路径被拒绝', async () => {
-  const fixture = await startFixtureServer();
-  const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-sourcedir-test-'));
-  let server;
+test('旧版 history.json 兼容：忽略并清理 savedPath/settings 字段，不删除旧文件', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-history-legacy-test-'));
+  const oldDir = path.join(root, 'old-sources');
+  const oldFile = path.join(oldDir, '旧书源.json');
   try {
-    const instance = await setupServer(root, fixture.url);
-    server = instance.server;
-    const nextDir = path.join(root, 'my', 'book-sources');
-    await generate(server.url, `${fixture.url}/qingfeng/`);
-    const first = (await (await fetch(server.url + '/api/history')).json()).sources[0];
+    await mkdir(oldDir, { recursive: true });
+    await writeFile(oldFile, '[{"bookSourceName":"旧书源"}]', 'utf8');
+    const dataDir = path.join(root, 'data');
+    await mkdir(dataDir, { recursive: true });
+    const now = new Date().toISOString();
+    await writeFile(path.join(dataDir, 'history.json'), JSON.stringify({
+      version: 1,
+      websites: [{ id: 'w1', url: 'https://example.test/', status: 'passed' }],
+      sources: [{
+        id: 's1', jobId: 'old-job', siteName: '旧书源', status: 'passed', keyword: '', url: 'https://example.test/',
+        version: '1.0.4', generatedAt: now, savedAt: now, filename: '旧书源.json', savedPath: oldFile, saveError: '',
+        source: { bookSourceName: '旧书源' },
+      }],
+      settings: { sourceDir: oldDir, defaultSourceDir: oldDir },
+    }), 'utf8');
 
-    const changed = await postJson(server.url, '/api/settings/source-dir', { dir: nextDir });
-    assert.equal(changed.status, 200);
-    const changedData = await changed.json();
-    assert.equal(path.resolve(changedData.state.settings.sourceDir), path.resolve(nextDir));
-    assert.equal(await exists(nextDir), true);
+    const store = new HistoryStore({ dataDir });
+    const state = await store.getState();
+    assert.equal(state.sources.length, 1);
+    assert.equal(state.sources[0].source.bookSourceName, '旧书源');
+    assert.equal(state.sources[0].savedPath, undefined);
+    assert.equal(state.sources[0].saveError, undefined);
+    assert.equal(state.sources[0].filename, undefined);
+    assert.equal(Object.hasOwn(state, 'settings'), false);
 
-    await generate(server.url, `${fixture.url}/hanshan/`);
-    const history = await (await fetch(server.url + '/api/history')).json();
-    assert.equal(history.sources.length, 2);
-    const newest = history.sources[0];
-    assert.equal(newest.siteName, '寒山书社');
-    assert.equal(path.dirname(newest.savedPath), nextDir);
-    assert.equal(await exists(newest.savedPath), true);
-    assert.equal(await exists(first.savedPath), true, '更改文件夹不应移动或删除旧书源');
-    assert.equal(path.resolve(history.settings.sourceDir), path.resolve(nextDir));
-
-    const notDir = path.join(root, 'not-a-dir.txt');
-    await writeFile(notDir, 'x', 'utf8');
-    const bad = await postJson(server.url, '/api/settings/source-dir', { dir: notDir });
-    assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /无法使用这个文件夹/);
-    const unchanged = await (await fetch(server.url + '/api/history')).json();
-    assert.equal(path.resolve(unchanged.settings.sourceDir), path.resolve(nextDir));
-
-    const reset = await postJson(server.url, '/api/settings/source-dir/reset', {});
-    assert.equal(reset.status, 200);
-    const resetData = await reset.json();
-    assert.equal(path.resolve(resetData.state.settings.sourceDir), path.resolve(instance.sourceDir));
-
-    // 跨源、非 JSON 的设置修改都要被拒绝。
-    const cross = await postJson(server.url, '/api/settings/source-dir', { dir: nextDir }, { Origin: 'https://evil.example' });
-    assert.equal(cross.status, 403);
-    const wrongType = await fetch(server.url + '/api/settings/source-dir', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' });
-    assert.equal(wrongType.status, 415);
+    // 任意写入后旧字段被清理；历史文件之外的旧书源文件不能被触碰。
+    await store.clear({ scope: 'websites', deleteFiles: true });
+    const rawHistory = JSON.parse(await readFile(path.join(dataDir, 'history.json'), 'utf8'));
+    assert.equal(Object.hasOwn(rawHistory, 'settings'), false);
+    assert.equal(Object.hasOwn(rawHistory.sources[0], 'savedPath'), false);
+    assert.equal(Object.hasOwn(rawHistory.sources[0], 'saveError'), false);
+    assert.equal(await exists(oldFile), true);
   } finally {
-    if (server) await server.close().catch(() => {});
-    await fixture.close();
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('一键清空：网站历史、书源历史可分别清空；只有显式勾选才删除本工具保存的 JSON，其它文件不动', async () => {
+test('一键清空：只清记录，不删除任何文件；scope/同源/JSON 校验保留', async () => {
   const fixture = await startFixtureServer();
   const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-clear-test-'));
   let server;
   try {
-    const instance = await setupServer(root, fixture.url);
+    const instance = await setupServer(root);
     server = instance.server;
-    const { sourceDir } = instance;
-    await generate(server.url, `${fixture.url}/qingfeng/`);
-    const before = await (await fetch(server.url + '/api/history')).json();
-    const saved = before.sources[0].savedPath;
-    const sentinel = path.join(sourceDir, 'keep-me.json');
+    const sentinel = path.join(root, 'keep-me.json');
     await writeFile(sentinel, '{"keep":true}', 'utf8');
 
-    // 1) 清网站历史，不删书源记录/文件。
+    await generate(server.url, `${fixture.url}/qingfeng/`);
+    const before = await (await fetch(server.url + '/api/history')).json();
+    assert.equal(before.websites.length, 1);
+    assert.equal(before.sources.length, 1);
+
+    // 1) 清网站历史（即使旧客户端带 deleteFiles:true 也只清记录）。
     let res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'websites', deleteFiles: true }) });
     assert.equal(res.status, 200);
     let data = await res.json();
-    assert.equal(data.ok, true);
     assert.deepEqual(data.removed, { websites: 1, sources: 0 });
-    assert.equal(data.deletedFiles, 0);
+    assert.equal(data.deletedFiles, undefined);
+    assert.equal(data.fileErrors, undefined);
     assert.equal(data.state.websites.length, 0);
     assert.equal(data.state.sources.length, 1);
-    assert.equal(await exists(saved), true);
-
-    // 2) 清书源历史但 deleteFiles=false，记录清空、文件保留。
-    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'sources', deleteFiles: false }) });
-    data = await res.json();
-    assert.equal(data.state.sources.length, 0);
-    assert.equal(data.deletedFiles, 0);
-    assert.equal(await exists(saved), true);
     assert.equal(await exists(sentinel), true);
 
-    // 3) 再生成一次后，显式 deleteFiles=true 清空全部：删记录中的 JSON，不删用户自己的其它文件。
-    await generate(server.url, `${fixture.url}/qingfeng/`);
+    // 2) 清书源历史，只清记录。
+    res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'sources', deleteFiles: true }) });
+    data = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(data.state.sources.length, 0);
+    assert.equal(data.state.websites.length, 0);
+    assert.equal(data.deletedFiles, undefined);
+    assert.equal(await exists(sentinel), true);
+
+    // 3) 再生成一次后清空全部，仍只清记录；历史文件本身与其它文件保留。
+    await generate(server.url, `${fixture.url}/hanshan/`);
     const again = await (await fetch(server.url + '/api/history')).json();
     assert.equal(again.sources.length, 1);
-    const secondSaved = again.sources[0].savedPath;
-    assert.notEqual(secondSaved, saved, '同秒/重复生成也应有唯一文件名');
     res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'all', deleteFiles: true }) });
     data = await res.json();
     assert.equal(res.status, 200);
     assert.equal(data.removed.sources, 1);
     assert.equal(data.removed.websites, 1);
-    assert.equal(data.deletedFiles, 1);
-    assert.deepEqual(data.fileErrors, []);
     assert.equal(data.state.sources.length, 0);
     assert.equal(data.state.websites.length, 0);
-    assert.equal(await exists(secondSaved), false);
-    assert.equal(await exists(sentinel), true, '用户自己的其它 JSON 文件不应被删除');
-    assert.equal(await exists(saved), true, '旧历史文件不在当前记录中，不应被删除');
+    assert.equal(await exists(sentinel), true, '任何用户文件都不应被删除');
+    assert.equal(await exists(path.join(instance.dataDir, 'history.json')), true);
 
     // 4) 非法 scope / 跨源 / 非 JSON 拒绝。
     res = await fetch(server.url + '/api/history', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: 'everything' }) });
@@ -225,12 +212,12 @@ test('一键清空：网站历史、书源历史可分别清空；只有显式�
   }
 });
 
-test('失败的分析也会留下网站历史，但不会生成书源历史或书源文件', async () => {
+test('失败的分析也会留下网站历史，但不会生成书源历史或任何 JSON 副本', async () => {
   const fixture = await startFixtureServer();
   const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-failed-history-test-'));
   let server;
   try {
-    const instance = await setupServer(root, fixture.url);
+    const instance = await setupServer(root);
     server = instance.server;
     // 非法网址会让分析快速失败，用来验证失败也进入网站历史，但不会生成书源历史。
     const res = await postJson(server.url, '/api/analyze', { url: 'not-a-url' });
@@ -243,9 +230,9 @@ test('失败的分析也会留下网站历史，但不会生成书源历史或�
     assert.equal(history.websites[0].status, 'failed');
     assert.ok(history.websites[0].error, '失败记录应带有错误代码');
     assert.equal(history.sources.length, 0);
-    await mkdir(instance.sourceDir, { recursive: true });
-    const files = (await readdir(instance.sourceDir)).filter((x) => x.endsWith('.json'));
-    assert.equal(files.length, 0);
+    const topLevel = await readdir(root);
+    assert.deepEqual(topLevel.sort(), ['data']);
+    assert.deepEqual((await readdir(instance.dataDir)).filter((x) => x !== 'history.json'), []);
   } finally {
     if (server) await server.close().catch(() => {});
     await fixture.close();
@@ -253,32 +240,35 @@ test('失败的分析也会留下网站历史，但不会生成书源历史或�
   }
 });
 
-test('默认书源文件夹位于应用数据目录；旧版 Documents 默认路径自动迁移，自定义路径保持不动', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-default-dir-test-'));
+test('书源文件/文件夹接口已移除：历史不返回 settings，旧设置接口不可用', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-removed-sourcedir-test-'));
+  let server;
   try {
-    const env = { LOCALAPPDATA: path.join(root, 'LocalAppData') };
-    const resolvedDefault = defaultSourcesDir(env);
-    assert.equal(path.resolve(resolvedDefault), path.resolve(path.join(env.LOCALAPPDATA, 'BookSourcePilot', '书源')));
-
-    const dataDir = path.join(root, 'data');
-    const newDefault = path.join(root, 'new-default');
-    const legacyDocs = path.join(os.homedir(), 'Documents', '书源小助手', '书源');
-    await mkdir(dataDir, { recursive: true });
-    const writeHistory = (sourceDir) => writeFile(path.join(dataDir, 'history.json'), JSON.stringify({ version: 1, websites: [], sources: [], settings: { sourceDir } }), 'utf8');
-
-    await writeHistory(legacyDocs);
-    const store = new HistoryStore({ dataDir, defaultSourceDir: newDefault });
-    const state = await store.getState();
-    assert.equal(path.resolve(state.settings.sourceDir), path.resolve(newDefault), '旧默认 Documents 路径应迁移到新默认');
-    const persisted = JSON.parse(await readFile(path.join(dataDir, 'history.json'), 'utf8'));
-    assert.equal(path.resolve(persisted.settings.sourceDir), path.resolve(newDefault), '迁移结果应写回 history.json');
-
-    const custom = path.join(root, 'my-custom');
-    await writeHistory(custom);
-    const store2 = new HistoryStore({ dataDir, defaultSourceDir: newDefault });
-    const state2 = await store2.getState();
-    assert.equal(path.resolve(state2.settings.sourceDir), path.resolve(custom), '用户自定义文件夹不能自动改掉');
+    const instance = await setupServer(root);
+    server = instance.server;
+    const history = await (await fetch(server.url + '/api/history')).json();
+    assert.equal(Object.hasOwn(history, 'settings'), false);
+    assert.equal(Object.hasOwn(history, 'restrictedStorage'), false);
+    for (const [method, pathname, body] of [
+      ['GET', '/api/settings/source-dir/files', null],
+      ['POST', '/api/settings/source-dir', { dir: path.join(root, 'somewhere') }],
+      ['POST', '/api/settings/source-dir/open', {}],
+      ['POST', '/api/settings/source-dir/pick', {}],
+      ['POST', '/api/settings/source-dir/reset', {}],
+    ]) {
+      const res = await fetch(server.url + pathname, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json', Origin: server.url } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      assert.ok([404, 405].includes(res.status), `${method} ${pathname} should be removed, got ${res.status}`);
+    }
+    // 旧接口的调用不应创建任何文件夹或 JSON 副本。
+    assert.equal(await exists(path.join(root, 'somewhere')), false);
+    assert.deepEqual(await readdir(root), []);
+    assert.equal(await exists(instance.dataDir), false);
   } finally {
+    if (server) await server.close().catch(() => {});
     await rm(root, { recursive: true, force: true });
   }
 });
