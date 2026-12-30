@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startFixtureServer } from './fixture-server.mjs';
 import { createPilotServer } from '../src/server.mjs';
+import { HistoryStore, defaultSourcesDir } from '../src/history-store.mjs';
 
 async function exists(file) {
   try { await access(file); return true; } catch { return false; }
@@ -248,6 +249,36 @@ test('失败的分析也会留下网站历史，但不会生成书源历史或�
   } finally {
     if (server) await server.close().catch(() => {});
     await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('默认书源文件夹位于应用数据目录；旧版 Documents 默认路径自动迁移，自定义路径保持不动', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pilot-default-dir-test-'));
+  try {
+    const env = { LOCALAPPDATA: path.join(root, 'LocalAppData') };
+    const resolvedDefault = defaultSourcesDir(env);
+    assert.equal(path.resolve(resolvedDefault), path.resolve(path.join(env.LOCALAPPDATA, 'BookSourcePilot', '书源')));
+
+    const dataDir = path.join(root, 'data');
+    const newDefault = path.join(root, 'new-default');
+    const legacyDocs = path.join(os.homedir(), 'Documents', '书源小助手', '书源');
+    await mkdir(dataDir, { recursive: true });
+    const writeHistory = (sourceDir) => writeFile(path.join(dataDir, 'history.json'), JSON.stringify({ version: 1, websites: [], sources: [], settings: { sourceDir } }), 'utf8');
+
+    await writeHistory(legacyDocs);
+    const store = new HistoryStore({ dataDir, defaultSourceDir: newDefault });
+    const state = await store.getState();
+    assert.equal(path.resolve(state.settings.sourceDir), path.resolve(newDefault), '旧默认 Documents 路径应迁移到新默认');
+    const persisted = JSON.parse(await readFile(path.join(dataDir, 'history.json'), 'utf8'));
+    assert.equal(path.resolve(persisted.settings.sourceDir), path.resolve(newDefault), '迁移结果应写回 history.json');
+
+    const custom = path.join(root, 'my-custom');
+    await writeHistory(custom);
+    const store2 = new HistoryStore({ dataDir, defaultSourceDir: newDefault });
+    const state2 = await store2.getState();
+    assert.equal(path.resolve(state2.settings.sourceDir), path.resolve(custom), '用户自定义文件夹不能自动改掉');
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

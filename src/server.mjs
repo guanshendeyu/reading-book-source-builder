@@ -75,13 +75,33 @@ async function pickWindowsFolder(initialDir = '') {
   const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
   const script = [
     'Add-Type -AssemblyName System.Windows.Forms',
+    'Add-Type -AssemblyName System.Drawing',
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    // 用一个置顶、不可见的属主窗口，保证系统文件夹对话框显示在 Edge 应用窗口之前，
+    // 而不是作为无属主窗口被留在桌面/后面。
+    '$owner = New-Object System.Windows.Forms.Form',
+    `$owner.Text = ${psQuote('选择书源保存文件夹')}`,
+    '$owner.TopMost = $true',
+    '$owner.ShowInTaskbar = $false',
+    '$owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow',
+    '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual',
+    '$screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea',
+    '$owner.Location = New-Object System.Drawing.Point([int]($screen.X + $screen.Width / 2), [int]($screen.Y + $screen.Height / 2))',
+    '$owner.Size = New-Object System.Drawing.Size(1, 1)',
+    '$owner.Opacity = 0',
+    '$owner.Show()',
+    '$owner.Activate()',
     '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
     `$dialog.Description = ${psQuote('选择书源保存文件夹')}`,
     '$dialog.ShowNewFolderButton = $true',
     `$dialog.SelectedPath = ${psQuote(initialDir || '')}`,
-    'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) } else { [Console]::Out.Write("__PILOT_CANCELED__") }',
-  ].join('; ');
+    '$result = $dialog.ShowDialog($owner)',
+    '$selected = $dialog.SelectedPath',
+    '$dialog.Dispose()',
+    '$owner.Close()',
+    '$owner.Dispose()',
+    'if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($selected) } else { [Console]::Out.Write("__PILOT_CANCELED__") }',
+  ].join('\n');
   const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
     encoding: 'utf8', windowsHide: true, timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024,
   });
@@ -91,9 +111,70 @@ async function pickWindowsFolder(initialDir = '') {
 
 async function openLocalFolder(dir) {
   await fs.mkdir(dir, { recursive: true });
-  const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  if (process.platform === 'win32') {
+    const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+    const memberDefinition = [
+      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);',
+      '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
+    ].join(' ');
+    const script = [
+      '$ErrorActionPreference = "Stop"',
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      `Add-Type -Namespace Pilot -Name WinFocus -MemberDefinition ${psQuote(memberDefinition)}`,
+      `$want = ${psQuote(dir)}`,
+      "$wantNorm = $want.TrimEnd('\\')",
+      '$shell = New-Object -ComObject Shell.Application',
+      'function Get-PilotFolderWindow {',
+      '  param($shell, [string]$wantNorm)',
+      '  foreach ($w in @($shell.Windows())) {',
+      '    try {',
+      '      $u = [Uri]$w.LocationURL',
+      '      $p = [Uri]::UnescapeDataString($u.LocalPath)',
+      "      if ($p.TrimEnd('\\') -ieq $wantNorm) { return $w }",
+      '    } catch { }',
+      '  }',
+      '  return $null',
+      '}',
+      '$target = Get-PilotFolderWindow $shell $wantNorm',
+      'if (-not $target) {',
+      '  $explorer = Join-Path $env:WINDIR "explorer.exe"',
+      '  Start-Process -FilePath $explorer -ArgumentList (\'"\' + $want + \'"\') | Out-Null',
+      '  for ($i = 0; $i -lt 30 -and -not $target; $i++) {',
+      '    Start-Sleep -Milliseconds 200',
+      '    $shell = New-Object -ComObject Shell.Application',
+      '    $target = Get-PilotFolderWindow $shell $wantNorm',
+      '  }',
+      '}',
+      'if ($target) {',
+      '  $h = [IntPtr]$target.HWND',
+      '  [Pilot.WinFocus]::ShowWindowAsync($h, 9) | Out-Null',
+      '  [Pilot.WinFocus]::BringWindowToTop($h) | Out-Null',
+      '  [Pilot.WinFocus]::SetForegroundWindow($h) | Out-Null',
+      '  [Console]::Out.Write("OK")',
+      '} else {',
+      '  [Console]::Out.Write("NOT_FOUND")',
+      '  exit 1',
+      '}',
+    ].join('\n');
+    try {
+      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
+        encoding: 'utf8', windowsHide: true, timeout: 25000, maxBuffer: 64 * 1024,
+      });
+      if (!String(stdout || '').includes('OK')) throw new Error('文件资源管理器窗口没有出现');
+      return;
+    } catch (error) {
+      // 最后兜底：直接打开目录；打不开由调用方检查错误或用户反馈。
+      const explorer = path.join(process.env.WINDIR || 'C:\\Windows', 'explorer.exe');
+      const child = spawn(explorer, [dir], { detached: true, stdio: 'ignore', windowsHide: false });
+      child.on('error', () => {});
+      child.unref();
+      return;
+    }
+  }
+  const command = process.platform === 'darwin' ? 'open' : 'xdg-open';
   const child = spawn(command, [dir], { detached: true, stdio: 'ignore', windowsHide: false });
-  child.on('error', () => { /* 文件夹打不开不影响设置已经保存；UI 会保持原状 */ });
+  child.on('error', () => {});
   child.unref();
 }
 

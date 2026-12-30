@@ -598,7 +598,7 @@ function renderResult(result) {
     el('summary', {}, '查看分析诊断（技术）'),
     el('div', { class: 'fold-inner' }, el('pre', { class: 'json-pre', text: JSON.stringify(analysisDiagnostic(report), null, 2) })),
   ));
-  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.3'}。这是一份本地检查结果，不是 Android 真机实测。` }));
+  body.push(el('p', { class: 'tiny-meta', text: `生成时间 ${new Date(report.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 版本 ${report.version} · 验证器 ${report.validatorVersion || '1.0.4'}。这是一份本地检查结果，不是 Android 真机实测。` }));
   const card = el('div', { class: 'result-card ' + status },
     el('div', { class: 'result-hero' },
       el('div', { class: 'result-seal', 'aria-hidden': 'true', text: visual.mark }),
@@ -851,7 +851,8 @@ async function saveSourceDir(dir, { picker = false } = {}) {
   const button = picker ? $('source-dir-pick-btn') : $('source-dir-save-btn');
   const original = button.textContent;
   button.disabled = true;
-  if (!picker) button.textContent = '正在设置…';
+  button.textContent = picker ? '选择中…' : '正在设置…';
+  if (picker) toast('已打开文件夹选择窗口，请在弹出的窗口中选择', 4200);
   try {
     let data;
     if (picker) {
@@ -874,7 +875,7 @@ async function saveSourceDir(dir, { picker = false } = {}) {
     showSettingsError(error?.userMessage || error?.message || '无法使用这个文件夹');
   } finally {
     button.disabled = false;
-    if (!picker) button.textContent = original;
+    button.textContent = original;
   }
 }
 
@@ -899,14 +900,22 @@ async function resetSourceDir() {
 
 async function openSourceDir() {
   showSettingsError('');
+  const button = $('source-dir-open-btn');
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = '正在打开…';
   try {
     const response = await fetch('/api/settings/source-dir/open', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw makeError(data.error || '无法打开文件夹');
+    toast('已打开书源文件夹');
   } catch (error) {
     showSettingsError(error?.userMessage || error?.message || '无法打开文件夹');
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
   }
 }
 

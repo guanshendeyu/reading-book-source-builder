@@ -26,7 +26,12 @@ export function defaultDataDir(env = process.env) {
 
 export function defaultSourcesDir(env = process.env) {
   if (env.PILOT_SOURCE_DIR) return path.resolve(env.PILOT_SOURCE_DIR);
-  return path.join(os.homedir(), 'Documents', '书源小助手', '书源');
+  // 放在应用自己的本机数据目录下，避免 Documents 受系统保护（受控文件夹访问等）时 EPERM。
+  return path.join(defaultDataDir(env), '书源');
+}
+
+function legacyDocumentsSourcesDir(env = process.env) {
+  return path.join(env.USERPROFILE || os.homedir(), 'Documents', '书源小助手', '书源');
 }
 
 export function safeFileName(name) {
@@ -99,10 +104,22 @@ export class HistoryStore {
       const state = fresh();
       if (Array.isArray(parsed.websites)) state.websites = parsed.websites.filter((x) => x && typeof x === 'object' && typeof x.url === 'string').slice(0, this.maxWebsites);
       if (Array.isArray(parsed.sources)) state.sources = parsed.sources.filter((x) => x && typeof x === 'object' && x.source && typeof x.source === 'object').slice(0, this.maxSources);
+      let migrated = false;
       if (parsed.settings && typeof parsed.settings.sourceDir === 'string' && parsed.settings.sourceDir.trim()) {
         state.settings.sourceDir = path.resolve(parsed.settings.sourceDir);
+        // 旧版本的默认位置在 Documents 下。有些 Windows 安全策略会阻止本工具写入该位置；
+        // 若用户没有改过（保存的仍是旧默认路径），自动迁移到新的默认位置；其它自定义路径保持不动。
+        const legacy = path.resolve(legacyDocumentsSourcesDir());
+        const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+        if (samePath(state.settings.sourceDir, legacy) && !samePath(legacy, this.defaultSourceDir)) {
+          state.settings.sourceDir = this.defaultSourceDir;
+          migrated = true;
+        }
       }
       this.state = state;
+      if (migrated) {
+        try { await this._save(); } catch { /* 下次保存时重试 */ }
+      }
     } catch {
       // 文件损坏时保留一份备份，不影响工具继续使用；不在日志里打印历史内容。
       const backup = `${this.file}.corrupt-${Date.now()}.bak`;
@@ -290,7 +307,7 @@ export class HistoryStore {
       try {
         await fs.writeFile(probe, 'ok', 'utf8');
       } catch (error) {
-        throw Object.assign(new Error(`无法写入这个文件夹（${error.code || error.message}）`), { code: 'SOURCE_DIR_INVALID' });
+        throw Object.assign(new Error(`无法写入这个文件夹（${error.code || error.message}）。如果该位置受系统保护（如“文档”等），请选择其它文件夹或使用默认位置`), { code: 'SOURCE_DIR_INVALID' });
       } finally {
         try { await fs.unlink(probe); } catch { /* ignore */ }
       }
