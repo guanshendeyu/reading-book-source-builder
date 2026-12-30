@@ -29,7 +29,7 @@
 - 抓取遵守 robots.txt，有请求间隔、超时、响应大小和请求预算；不执行网页 JS、不登录、不保存凭据、不处理验证码、不绕过付费墙/DRM。
 - 本地规则执行器只接受有限 `@css` 规则与有限的 `##regex##replacement` 替换；不执行 `@js`、`<js>`、XPath、JSONPath。表单字段名按安全 ASCII 白名单过滤，生成的搜索地址/规则若含 `<js>`、`@js:`、未知 `{{...}}` 等模板注入片段会被硬性拒绝。
 - 自 1.0.1 起使用已修复的 HTML 解析依赖（`parse5@8.1.1`、`domutils@4.1.2`、`css-what@8.1.0` 等），并对固定在 `cheerio-select@2.1.0` 旧依赖链上的 `cheerio-select` 做最小安全修补（见 `vendor/cheerio-select/PATCHES.md`）；1.0.2 的目录分页探测只沿已通过既有公网/robots/请求预算守卫的 Fetcher 发请求。
-- 1.0.3 只在本机 `history.json` 保存网站与书源历史（常规 `%LOCALAPPDATA%\BookSourcePilot\history.json`；受限环境回退到解压目录 `data\history.json`），**不自动保存任何书源 JSON 副本，不提供文件夹选择/更改/打开接口**；清空记录只清记录，不删除任何文件。旧版 `history.json` 中的 savedPath/settings 字段会被忽略并在下次写入时清理，旧书源文件不被删除。清空接口同样校验同源与 JSON Content-Type；清空输入框中的网站链接只清当前输入，与历史清空无关。
+- 1.0.3 只在本机 `history.json` 保存网站与书源历史，不上传；**生成书源只记入历史供用户复制，不自动保存书源 JSON 文件，也不提供书源文件夹设置或文件管理接口**；清空记录只清记录，不删除任何文件。清空接口同样校验同源与 JSON Content-Type；清空输入框中的网站链接只清当前输入，与历史清空无关。
 - Windows 启动器使用临时 Edge profile，启动参数禁用同步/后台联网等；不修改系统全局 Edge 策略。
 
 ## 不在范围内
